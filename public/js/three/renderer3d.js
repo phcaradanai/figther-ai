@@ -4,11 +4,6 @@
 // ============================================================================
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Stage } from './stage.js';
 import { ChibiView, buildGearItem } from './chibi.js';
 import { FxSystem } from './fx.js';
@@ -23,30 +18,23 @@ import { VikingThreeVFX } from './viking_effekseer_3d.js';
 import { StrikerThreeVFX } from './striker_effekseer_3d.js';
 import { ReaperThreeVFX } from './reaper_effekseer_3d.js';
 import { makeShadowTexture, makeMagicCircle } from './textures.js';
+import {
+  BUILTIN_PRESETS,
+  DEFAULT_PRESET_ID,
+  clonePreset,
+  getActivePreset,
+  loadPresetStore,
+  normalizePreset,
+  resolveCharacterPreset,
+  setActivePresetId,
+  syncPresetsFromServer
+} from './painterly_presets.js';
+import { PainterlyOutlinePass, attachPainterlyController } from './painterly_shader.js';
+import { PainterlyCameraRig, PainterlyLightingRig, PainterlyPostStack } from './painterly_post.js';
 
 const COS45 = Math.SQRT1_2;
 const CAM_PITCH = 0.62; // ~35.5 degrees down (Tree of Savior M isometric diorama angle)
 const FOV = 22;
-
-const GradeShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uVignette: { value: 0.26 },
-    uWarm: { value: 0.014 },
-    uSat: { value: 1.03 }
-  },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVignette; uniform float uWarm; uniform float uSat; varying vec2 vUv;
-    void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
-      float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-      c.rgb = mix(vec3(l), c.rgb, uSat);
-      c.rgb += vec3(uWarm, uWarm * 0.4, -uWarm * 0.6);
-      vec2 d = vUv - 0.5;
-      c.rgb *= clamp(1.0 - dot(d, d) * uVignette * 2.2, 0.0, 1.0);
-      gl_FragColor = c;
-    }`
-};
 
 function hdr(hex, k) {
   return new THREE.Color(hex).multiplyScalar(k);
@@ -73,20 +61,16 @@ export class ThreeRenderer {
     const roomEnv = new RoomEnvironment();
     this.envRT = pmrem.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.72;
+    this.scene.environmentIntensity = 0.30;
     roomEnv.dispose();
     pmrem.dispose();
-    this.camera = new THREE.PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.5, 300);
 
-    this.hemi = new THREE.HemisphereLight('#fff5e0', '#a7bfd9', 1.3);
-    this.sun = new THREE.DirectionalLight('#fff0d4', 2.5);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    const sc = this.sun.shadow.camera;
-    sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 75;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
-    this.scene.add(this.hemi, this.sun, this.sun.target);
+    this.cameraRig = new PainterlyCameraRig(FOV, window.innerWidth / window.innerHeight);
+    this.camera = this.cameraRig.perspective;
+
+    this.lightingRig = new PainterlyLightingRig(this.scene);
+    this.hemi = this.lightingRig.hemi;
+    this.sun = this.lightingRig.sun;
 
     this.fx = new FxSystem(this.scene);
     this.fx.ctx = {
@@ -128,18 +112,23 @@ export class ThreeRenderer {
       if (efkCanvas) window.KnightEffekseerVFX.attachGameCanvas(efkCanvas);
     }
 
-    // Direct WebGL render by default (crisper ToS painterly colors & ~65% less GPU fill-rate);
-    // pass ?bloom=1 to enable legacy multi-pass UnrealBloom post-processing.
+    // Shared Painterly post-processing & multi-character outline pipeline
     this.useBloom = typeof location !== 'undefined' && new URLSearchParams(location.search).get('bloom') === '1';
-    this.composer = null;
-    this.bloom = null;
-    if (this.useBloom) {
-      this.composer = new EffectComposer(r);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.4, 0.45, 0.92);
-      this.composer.addPass(this.bloom);
-      this.composer.addPass(new OutputPass());
-      this.composer.addPass(new ShaderPass(GradeShader));
+    this.postStack = new PainterlyPostStack(r, this.scene, this.camera);
+    this.outlinePass = new PainterlyOutlinePass();
+    this.presetStore = loadPresetStore();
+    const urlPresetId = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('preset') : null;
+    if (urlPresetId && this.presetStore.presets[urlPresetId]) {
+      this.presetStore.activeId = urlPresetId;
+    }
+    this.activePreset = getActivePreset(this.presetStore);
+    this.onPresetsSynced = null;
+    if (!urlPresetId) {
+      syncPresetsFromServer(this.presetStore).then((st) => {
+        this.presetStore = st;
+        this.applyPainterlyPreset(getActivePreset(st), { persist: false });
+        this.onPresetsSynced?.();
+      });
     }
 
     // 2D overlay for nameplates, damage numbers and skill callouts
@@ -166,6 +155,7 @@ export class ThreeRenderer {
     this._v = new THREE.Vector3();
 
     this.setStage('sky_temple');
+    this.applyPainterlyPreset(this.activePreset, { persist: false });
     this.resize();
     window.__threeRenderer = this; // dev handle for tuning from the console
     window.addEventListener('resize', () => this.resize());
@@ -180,17 +170,87 @@ export class ThreeRenderer {
     this.width = w;
     this.height = h;
     this.renderer.setSize(w, h, false);
-    if (this.composer) {
-      this.composer.setPixelRatio(this.renderer.getPixelRatio());
-      this.composer.setSize(w, h);
+    this.postStack?.setSize(w, h, this.renderer.getPixelRatio());
+    const activeCam = this.cameraRig.getActive(this.activePreset?.camera);
+    this.camera = activeCam;
+    if (activeCam.isPerspectiveCamera) {
+      activeCam.aspect = w / h;
+      activeCam.updateProjectionMatrix();
     }
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.overlay.width = Math.floor(w * dpr);
     this.overlay.height = Math.floor(h * dpr);
     this.octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.fx.setPixelScale((h * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))));
+    const fov = this.activePreset?.camera?.fov ?? FOV;
+    this.fx.setPixelScale((h * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(fov / 2))));
+  }
+
+  listPainterlyPresets() {
+    return Object.values(this.presetStore?.presets || BUILTIN_PRESETS).map((p) => ({
+      id: p.id,
+      name: p.name,
+      builtIn: !!p.builtIn
+    }));
+  }
+
+  setPainterlyPresetById(id) {
+    const preset = this.presetStore?.presets?.[id] || BUILTIN_PRESETS[id];
+    if (!preset) return false;
+    setActivePresetId(id, this.presetStore);
+    this.applyPainterlyPreset(preset, { persist: false });
+    return true;
+  }
+
+  applyPainterlyPreset(presetOrId, { persist = false } = {}) {
+    const raw = typeof presetOrId === 'string'
+      ? (this.presetStore?.presets?.[presetOrId] || BUILTIN_PRESETS[presetOrId] || BUILTIN_PRESETS[DEFAULT_PRESET_ID])
+      : presetOrId;
+    if (!raw) return;
+    const preset = normalizePreset(clonePreset(raw));
+    this.activePreset = preset;
+
+    for (const e of this.players.values()) {
+      const charPreset = resolveCharacterPreset(preset, e.pl?.heroId);
+      e.painterlyCtrl?.applyPreset(charPreset, e.pl?.heroId);
+    }
+
+    if (this.stage) {
+      const mapId = this.stage.map.id;
+      const isNeutralStage = mapId === 'golden_glade' || mapId === 'sky_temple';
+      if (isNeutralStage) {
+        this.lightingRig.apply(preset.lighting, this.camTarget);
+        this.stage.applyPainterlyEnvironment(preset.environment, this.scene);
+      } else {
+        this.stage.applyEnvironment(this.scene, this.hemi, this.sun);
+        this.lightingRig.apply({
+          ...preset.lighting,
+          sunColor: `#${this.sun.color.getHexString()}`,
+          sunIntensity: this.sun.intensity,
+          hemiSkyColor: `#${this.hemi.color.getHexString()}`,
+          hemiGroundColor: `#${this.hemi.groundColor.getHexString()}`,
+          hemiIntensity: this.hemi.intensity
+        }, this.camTarget);
+      }
+    }
+
+    const postCfg = { ...preset.post };
+    if (this.useBloom && !postCfg.enabled) {
+      postCfg.enabled = true;
+      postCfg.bloomStrength = 0.4;
+    }
+    this.postStack.apply(postCfg);
+    this.camera = this.cameraRig.getActive(preset.camera);
+    this.postStack.setCamera(this.camera);
+    if (persist) setActivePresetId(preset.id, this.presetStore);
+  }
+
+  getPainterlyState() {
+    return {
+      activePresetId: this.activePreset?.id,
+      preset: clonePreset(this.activePreset),
+      mapId: this.stage?.map?.id,
+      projection: this.activePreset?.camera?.projection || 'perspective'
+    };
   }
 
   ensureHeroVfx(heroId) {
@@ -214,7 +274,9 @@ export class ThreeRenderer {
   // Keep movement and target switching aligned with the screen.
   transformInputByCamera(ix, iz) {
     if (ix === 0 && iz === 0) return { mx: 0, mz: 0 };
-    return { mx: (iz + ix) * COS45, mz: (iz - ix) * COS45 };
+    const az = this.activePreset?.camera?.azimuth ?? 45;
+    if (Math.abs(az - 45) < 0.01) return { mx: (iz + ix) * COS45, mz: (iz - ix) * COS45 };
+    return this.cameraRig.transformInputByCamera(ix, iz, az);
   }
 
   setStage(mapId) {
@@ -231,6 +293,9 @@ export class ThreeRenderer {
     if (this.scene.fog?.isFog) {
       this.scene.fog.near += 11;
       this.scene.fog.far += 15;
+    }
+    if (this.activePreset) {
+      this.applyPainterlyPreset(this.activePreset, { persist: false });
     }
     this.centerCameraOnNextFrame = true;
   }
@@ -356,14 +421,20 @@ export class ThreeRenderer {
       seen.add(pl.id);
       let e = this.players.get(pl.id);
       if (!e) {
-        e = { view: new ChibiView(pl), shadow: this.makeDecal(null, 1.4, false), ring: null, buff: {}, burnT: 0 };
+        const view = new ChibiView(pl);
+        const ctrl = attachPainterlyController(view, { heroId: pl.heroId });
+        if (this.activePreset) ctrl.applyPreset(resolveCharacterPreset(this.activePreset, pl.heroId), pl.heroId);
+        e = { view, painterlyCtrl: ctrl, shadow: this.makeDecal(null, 1.4, false), ring: null, buff: {}, burnT: 0 };
         this.scene.add(e.view.root);
         this.players.set(pl.id, e);
       } else if (e.view.gearKey !== ChibiView.gearKey(pl)) {
         const yaw = e.view.yaw;
+        e.painterlyCtrl?.dispose();
         e.view.dispose();
         e.view = new ChibiView(pl);
         e.view.yaw = yaw;
+        e.painterlyCtrl = attachPainterlyController(e.view, { heroId: pl.heroId });
+        if (this.activePreset) e.painterlyCtrl.applyPreset(resolveCharacterPreset(this.activePreset, pl.heroId), pl.heroId);
         this.scene.add(e.view.root);
       }
       // Lazily load VFX suites ONLY for heroes/gear actually present in this room
@@ -376,12 +447,14 @@ export class ThreeRenderer {
 
       // Grounded ToS contact shadow beneath feet (shrinks softly with height)
       const fy = this.stage.floorY(pl.x, pl.z, pl.y + 0.1);
+      const gsCfg = this.activePreset?.lighting || {};
       if (fy !== null && pl.state !== 'dead') {
         const k = Math.max(0.32, 1 - Math.max(0, pl.y - fy) * 0.12);
         e.shadow.visible = true;
         e.shadow.position.set(pl.x, fy + 0.024, pl.z);
-        e.shadow.scale.setScalar(k * 1.08);
-        e.shadow.material.opacity = k * 0.92;
+        e.shadow.scale.setScalar(k * (gsCfg.contactShadowScale ?? 1.08));
+        e.shadow.material.opacity = k * (gsCfg.contactShadowStrength ?? 0.92);
+        if (gsCfg.contactShadowColor) e.shadow.material.color.set(gsCfg.contactShadowColor);
       } else {
         e.shadow.visible = false;
       }
@@ -416,6 +489,7 @@ export class ThreeRenderer {
     }
     for (const [id, e] of this.players) {
       if (!seen.has(id)) {
+        e.painterlyCtrl?.dispose();
         e.view.dispose();
         e.shadow.removeFromParent();
         e.ring?.removeFromParent();
@@ -759,6 +833,7 @@ export class ThreeRenderer {
 
   // ------------------------------------------------------------------ camera
   updateCamera(dt, me) {
+    const camCfg = this.activePreset?.camera || {};
     const target = this._v.set(0, 0, 0);
     let desiredDist = this.camDist;
     if (me) {
@@ -770,28 +845,41 @@ export class ThreeRenderer {
         desiredDist = Math.max(20, this.camDist - 3.5);
       }
     }
+    const followSmooth = camCfg.followSmoothing ?? 4.5;
     if (me && this.centerCameraOnNextFrame) {
       this.camTarget.copy(target);
       this.centerCameraOnNextFrame = false;
     } else {
-      this.camTarget.lerp(target, 1 - Math.exp(-dt * 4.5));
+      this.camTarget.lerp(target, 1 - Math.exp(-dt * followSmooth));
     }
-    this._activeCamDist = (this._activeCamDist ?? this.camDist) + (desiredDist - (this._activeCamDist ?? this.camDist)) * (1 - Math.exp(-dt * 6));
+    this._activeCamDist = (this._activeCamDist ?? desiredDist) + (desiredDist - (this._activeCamDist ?? desiredDist)) * (1 - Math.exp(-dt * 6));
     this.punch = (this.punch || 0) * Math.exp(-dt * 12);
-    const camDist = this._activeCamDist * (1 - 0.045 * this.punch);
-    const horiz = camDist * Math.cos(CAM_PITCH);
-    const vert = camDist * Math.sin(CAM_PITCH);
-    const t = this.camTarget;
-    this.camera.position.set(t.x + horiz * COS45, t.y + vert, t.z + horiz * COS45);
     this.shake *= Math.exp(-dt * 9);
-    if (this.shake > 0.01) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake;
-      this.camera.position.z += (Math.random() - 0.5) * this.shake;
-    }
-    this.camera.lookAt(t);
-    this.sun.position.set(t.x - 12, t.y + 24, t.z + 5);
+    const sx = this.shake > 0.01 ? (Math.random() - 0.5) * this.shake : 0;
+    const sy = this.shake > 0.01 ? (Math.random() - 0.5) * this.shake : 0;
+    const sz = this.shake > 0.01 ? (Math.random() - 0.5) * this.shake : 0;
+
+    const aspect = (this.width || window.innerWidth) / Math.max(1, this.height || window.innerHeight);
+    this.camera = this.cameraRig.update({ ...camCfg, distance: this._activeCamDist }, this.camTarget, aspect, {
+      punch: this.punch,
+      shakeX: sx,
+      shakeY: sy,
+      shakeZ: sz
+    });
+    this.postStack?.setCamera(this.camera);
+
+    const az = (this.activePreset?.lighting?.sunAzimuth ?? 132) * (Math.PI / 180);
+    const el = Math.max(8, Math.min(86, this.activePreset?.lighting?.sunElevation ?? 42)) * (Math.PI / 180);
+    const sDist = 28;
+    const t = this.camTarget;
+    this.sun.position.set(
+      t.x + Math.cos(az) * Math.cos(el) * sDist,
+      t.y + Math.sin(el) * sDist,
+      t.z + Math.sin(az) * Math.cos(el) * sDist
+    );
     this.sun.target.position.copy(t);
+    this.lightingRig.bounce.position.set(t.x - Math.cos(az) * 10, t.y - 8, t.z - Math.sin(az) * 10);
+    this.lightingRig.bounce.target.position.set(t.x, t.y + 0.8, t.z);
   }
 
   // ------------------------------------------------------------------ overlay
@@ -1122,11 +1210,37 @@ export class ThreeRenderer {
     this.stage.update(this.time, dt, state?.shrineState);
     this.fx.update(dt);
     for (const suite of this.heroVfx.values()) suite.update(dt, state);
-    if (this.composer) {
-      this.composer.render(dt);
-    } else {
-      this.renderer.render(this.scene, this.camera);
+    this.postStack.render(dt);
+
+    const shaderCfg = this.activePreset?.shader;
+    if (shaderCfg && shaderCfg.mode !== 'original' && (shaderCfg.outlineWidth ?? 0) > 0.01) {
+      const targets = [];
+      const hidden = [this.fx.group, this.fx.add.points, this.fx.norm.points];
+      for (const suite of this.heroVfx.values()) {
+        if (suite.group) hidden.push(suite.group);
+        if (suite.holy?.group) hidden.push(suite.holy.group);
+      }
+      for (const e of this.players.values()) {
+        if (e.view?.root?.visible) targets.push(e.view.root);
+        if (e.shadow) hidden.push(e.shadow);
+        if (e.ring) hidden.push(e.ring);
+        if (e.view?.swordTrail?.mesh) hidden.push(e.view.swordTrail.mesh);
+        if (e.view?.offhandTrail?.mesh) hidden.push(e.view.offhandTrail.mesh);
+        for (const bm of Object.values(e.buff)) if (bm) hidden.push(bm);
+      }
+      this.outlinePass.render(this.renderer, this.scene, this.camera, {
+        stageGroup: this.stage.group,
+        targets,
+        hiddenDuringMask: hidden,
+        vx: 0,
+        vy: 0,
+        vw: this.width || window.innerWidth,
+        vh: this.height || window.innerHeight,
+        dpr: this.renderer.getPixelRatio(),
+        shader: shaderCfg
+      });
     }
+
     if (this.useEffekseer && window.KnightEffekseerVFX) {
       window.KnightEffekseerVFX.renderForThreeCamera(dt, this.camera, state);
     }

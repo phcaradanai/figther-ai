@@ -311,6 +311,7 @@ window.startArenaGame = function (renderer) {
   const scoreboardList = document.getElementById('scoreboardList');
   const killFeedList = document.getElementById('killFeedList');
   const selectMapInGame = document.getElementById('selectMapInGame');
+  const selectVisualPreset = document.getElementById('selectVisualPreset');
   const selectArenaMap = document.getElementById('selectArenaMap');
   const arenaMapDescription = document.getElementById('arenaMapDescription');
   const toastContainer = document.getElementById('toastContainer');
@@ -1352,6 +1353,26 @@ window.startArenaGame = function (renderer) {
   selectMapInGame.addEventListener('change', (e) => {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'change_map', mapId: e.target.value }));
   });
+
+  if (selectVisualPreset && typeof renderer?.listPainterlyPresets === 'function') {
+    const refreshPresetOptions = () => {
+      const list = renderer.listPainterlyPresets();
+      const activeId = renderer.activePreset?.id || '';
+      selectVisualPreset.innerHTML = '';
+      for (const item of list) {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = `🎨 ${item.name}`;
+        selectVisualPreset.appendChild(opt);
+      }
+      if (activeId) selectVisualPreset.value = activeId;
+    };
+    refreshPresetOptions();
+    renderer.onPresetsSynced = refreshPresetOptions;
+    selectVisualPreset.addEventListener('change', (e) => {
+      renderer.setPainterlyPresetById?.(e.target.value);
+    });
+  }
 
   // 4 Skill Dock Buttons Click & Right-Click Drop Support
   GAME_DATA.GEAR_SLOTS.forEach(slot => {
