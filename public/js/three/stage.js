@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeCloudTexture, makeMagicCircle, makeToonRamp } from './textures.js';
 import { makeArenaFloor, makeArenaSky, makeArenaWall, makeConveyorTread, makeShrineInlay, makeTideTexture } from './arena_textures.js';
+import { buildGoldenGladeProps, makeGoldenMeadowFloor } from './golden_scene.js';
 
 const loader = new THREE.TextureLoader();
 const texCache = new Map();
@@ -26,6 +27,13 @@ let CLOUD_TEX = null;
 let CIRCLE_TEX = null;
 
 export const THEMES = {
+  golden_glade: {
+    surface: ['#90a663', '#667449', '#b4c278', '#788e52'],
+    ridges: ['#8aa09a', '#a9b8ad', '#cbd2bd'],
+    cliff: ['#b6a47e', '#76664a'], under: '#6e5e46', trim: '#8fa35e',
+    fog: '#e9e2ce', fogNear: 46, fogFar: 118, hemiSky: '#f6efe0', hemiGround: '#869ea3', hemiI: 1.04, sun: '#fff2d6', sunI: 1.52,
+    cloud: '#fff8ec', cloudOpacity: 0.36, cloudY: [-14, -7], props: 'golden_glade', skyIntensity: 0.92
+  },
   sky_temple: {
     courtArt: { platform: 'sanctuary_court', image: 'sanctuary_floor' },
     surface: ['#c5b694', '#81765d', '#e4d5b0', '#a99a79'],
@@ -186,6 +194,8 @@ export class Stage {
     this.group = new THREE.Group();
     this.animated = [];
     this.disposables = [];
+    this.goldenCtrl = null;
+    this._envMaterialRecords = [];
     if (!CLOUD_TEX) CLOUD_TEX = makeCloudTexture(3);
     if (!CIRCLE_TEX) CIRCLE_TEX = makeMagicCircle();
 
@@ -196,6 +206,71 @@ export class Stage {
     this.buildVoid();
     this.buildClouds();
     this.buildProps();
+    this.captureMaterialDefaults();
+  }
+
+  captureMaterialDefaults() {
+    this._envMaterialRecords.length = 0;
+    const seen = new Set();
+    const floorNames = new Set(['sanctuary_court', 'golden_court', 'mossgate_court', 'taproom_floor']);
+    this.group.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const isFloor = floorNames.has(obj.name) || this.map.platforms.some((p) => p.id === obj.name);
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m.color || seen.has(m)) continue;
+        seen.add(m);
+        this._envMaterialRecords.push({ mat: m, origColor: m.color.clone(), isFloor });
+      }
+    });
+  }
+
+  applyPainterlyEnvironment(envCfg, scene) {
+    if (!envCfg) return;
+    if (!this._envTmpA) this._envTmpA = new THREE.Color();
+    if (!this._envTmpB) this._envTmpB = new THREE.Color();
+    this._envTmpA.set(envCfg.groundTint || '#ffffff');
+    this._envTmpB.set(envCfg.propTint || '#ffffff');
+    for (const r of this._envMaterialRecords) {
+      r.mat.color.copy(r.origColor).multiply(r.isFloor ? this._envTmpA : this._envTmpB);
+    }
+
+    if (scene?.fog?.isFog) {
+      if (envCfg.fogColor) scene.fog.color.set(envCfg.fogColor);
+      const density = Math.max(0.05, Math.min(2.0, envCfg.fogDensity ?? 0.32));
+      const depth = Math.max(0.05, Math.min(2.0, envCfg.atmosphericDepth ?? 0.45));
+      const baseNear = this.theme.fogNear ?? 48;
+      const baseFar = this.theme.fogFar ?? 120;
+      scene.fog.near = Math.max(12, baseNear + (1.0 - density) * 28);
+      scene.fog.far = Math.max(scene.fog.near + 16, baseFar - depth * 28);
+    }
+
+    if (this.goldenCtrl) {
+      const gc = this.goldenCtrl;
+      if (gc.grassInst) {
+        const gScale = Math.max(0, Math.min(1.5, envCfg.grassDensity ?? 1.0));
+        const baseCount = gc.baseGrassCount || gc.maxGrassCount;
+        gc.grassInst.count = Math.min(gc.maxGrassCount, Math.round(baseCount * gScale));
+        if (gc.flowerInst) {
+          gc.flowerInst.count = Math.min(gc.maxFlowerCount, Math.round(gc.maxFlowerCount * Math.min(1.0, gScale)));
+        }
+      }
+      gc.grassUniforms.uWindIntensity.value = envCfg.windIntensity ?? 1.0;
+      gc.windIntensity = envCfg.windIntensity ?? 1.0;
+      if (envCfg.terrainColorA) gc.grassUniforms.uGrassColorA.value.set(envCfg.terrainColorA);
+      if (envCfg.terrainColorB) gc.grassUniforms.uGrassColorB.value.set(envCfg.terrainColorB);
+      const showProps = envCfg.propsVisible !== false;
+      for (const p of gc.propGroups) {
+        if (p) p.visible = showProps;
+      }
+      if (gc.ambientPoints) {
+        const pScale = Math.max(0, Math.min(2.0, envCfg.ambientParticles ?? 1.0));
+        const active = Math.round(gc.ambientCount * Math.min(1.0, pScale));
+        gc.ambientPoints.geometry.setDrawRange(0, active);
+        gc.ambientPoints.visible = showProps && active > 0;
+        gc.ambientPoints.material.opacity = Math.min(0.95, 0.55 * pScale);
+      }
+    }
   }
 
   track(o) {
@@ -237,9 +312,13 @@ export class Stage {
       const h = p.h;
       const cx = p.x + p.w / 2;
       const cz = p.z + p.d / 2;
-      const fittedArt = th.courtArt?.platform === p.id && p.w === p.d;
+      const fittedArt = (th.courtArt?.platform === p.id && p.w === p.d) || (p.id === 'golden_court');
       let top;
-      if (fittedArt) {
+      if (p.id === 'golden_court') {
+        const floors = this.painting.floors;
+        if (!floors.has('golden_meadow')) floors.set('golden_meadow', makeGoldenMeadowFloor());
+        top = floors.get('golden_meadow');
+      } else if (fittedArt) {
         top = loadTex(th.courtArt.image);
       } else {
         const floors = this.painting.floors;
@@ -261,7 +340,7 @@ export class Stage {
       if (trimMat && !fittedArt) this.buildPlatformRim(p, trimMat);
 
       // Floating-island underside: inverted rocky pyramid plus a few hanging chunks
-      if (h >= 2.5 && ['sanctuary', 'ruins', 'snow'].includes(th.props)) {
+      if (h >= 2.5 && ['sanctuary', 'ruins', 'snow', 'golden_glade'].includes(th.props)) {
         // Stretch the already-rotated rock to fit rectangular ledges.
         const rock = new THREE.ConeGeometry(Math.SQRT1_2, 8, 4, 3).rotateY(Math.PI / 4);
         const cone = new THREE.Mesh(this.track(rock), rockMat);
@@ -563,6 +642,10 @@ export class Stage {
 
   buildProps() {
     const kind = this.theme.props;
+    if (kind === 'golden_glade') {
+      this.goldenCtrl = buildGoldenGladeProps(this);
+      return;
+    }
     if (kind === 'tavern') {
       // The collision volumes provide a visible floor even during the initial LAN download.
       tavernModel ??= new GLTFLoader().loadAsync('/assets/models/amber-lantern.glb')

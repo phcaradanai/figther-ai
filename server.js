@@ -146,6 +146,64 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (parsedUrl.pathname === '/api/painterly-presets') {
+    const presetFilePath = path.join(__dirname, 'public', 'assets', 'presets', 'painterly_presets.json');
+    if (req.method === 'GET') {
+      fs.readFile(presetFilePath, 'utf8', (err, text) => {
+        if (err) {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ schema: 'figther-ai.painterly-preset.v1', activeId: 'painterly_fantasy', presets: {} }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(text);
+      });
+      return;
+    }
+    if (req.method === 'POST') {
+      let body = '';
+      let tooLarge = false;
+      req.on('data', chunk => {
+        body += chunk;
+        if (body.length > 524288) {
+          tooLarge = true;
+          res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Payload too large (max 512KB)' }));
+          req.destroy();
+        }
+      });
+      req.on('end', () => {
+        if (tooLarge) return;
+        try {
+          const parsed = JSON.parse(body);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !parsed.presets || typeof parsed.presets !== 'object') {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: 'Invalid preset store payload' }));
+            return;
+          }
+          const sanitized = {
+            schema: 'figther-ai.painterly-preset.v1',
+            activeId: typeof parsed.activeId === 'string' ? parsed.activeId : 'painterly_fantasy',
+            presets: parsed.presets
+          };
+          fs.mkdirSync(path.dirname(presetFilePath), { recursive: true });
+          const tmpPath = presetFilePath + '.tmp';
+          fs.writeFileSync(tmpPath, JSON.stringify(sanitized, null, 2), 'utf8');
+          fs.renameSync(tmpPath, presetFilePath);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: true, activeId: sanitized.activeId }));
+        } catch (err) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+      });
+      return;
+    }
+    res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }));
+    return;
+  }
+
   // Serve browser ES modules straight from node_modules (no bundler):
   // /pixelfx/* -> pixelfx/src, /vendor/three/* -> three (build + examples/jsm)
   const moduleMount = MODULE_MOUNTS.find(m => parsedUrl.pathname.startsWith(m.prefix));

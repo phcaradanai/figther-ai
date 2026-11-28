@@ -1146,6 +1146,26 @@
   }
 
   const MAPS = {
+    golden_glade: {
+      id: 'golden_glade',
+      nameTh: 'ลานทุ่งแสงทอง (Golden Glade)',
+      nameEn: 'Golden Glade Sanctuary',
+      descTh: 'ลานประลองทุ่งหญ้าแสงทองและซุ้มประตูโบราณ ตกแต่งสไตล์สีน้ำและกูอาชพร้อมทางเดินศิลาและต้นไม้รอบลาน',
+      skyTop: '#a6c4d4',
+      skyBottom: '#efe4c8',
+      voidType: 'clouds',
+      voidY: -6.5,
+      platforms: [
+        { id: 'golden_court', x: -16, z: -16, w: 32, d: 32, y: 0, h: 3.4 }
+      ],
+      pillars: [],
+      jumpPads: [],
+      spawns: [
+        { x: -6.5, z: 5.5 }, { x: 6.5, z: -5.5 }, { x: -6.5, z: -5.5 }, { x: 6.5, z: 5.5 },
+        { x: 0, z: 8.5 }, { x: 0, z: -8.5 }, { x: -8.5, z: 0 }, { x: 8.5, z: 0 }
+      ]
+    },
+
     sky_temple: {
       id: 'sky_temple',
       nameTh: 'วิหารลอยฟ้า (Sky Sanctuary)',
