@@ -6,6 +6,23 @@ Chronological log of experiments, visual comparisons, rejected approaches, and t
 
 ## 1. Visual Evidence Index
 
+### Phase 3 — Character Illustration, Three-Way Research & Living Diorama (`docs/handoff/evidence/painterly-phase3/`)
+
+| Shot | View & Context | Evidence File |
+| --- | --- | --- |
+| Approach A (`cam=13`) | Phase 2 `Painterly 3D` Iron Knight (`setTextureVariant('phase2')`, `Total 105c`) | [01_compare_A_phase2_knight_cam13.png](evidence/painterly-phase3/01_compare_A_phase2_knight_cam13.png) |
+| Approach B (`cam=13`) | Phase 3 UV-repainted Illustrated 3D Knight (`Total 105c`, sepia seams, matte cloth/blade) | [02_compare_B_phase3_knight_cam13.png](evidence/painterly-phase3/02_compare_B_phase3_knight_cam13.png) |
+| Approach C (`cam=13`) | Illustrated `512×512` 2D Sprite (`Kuwahara + Sobel ink`) next to Approach B (`Total 118c`) | [03_compare_C_2d_sprite_idle_cam13.png](evidence/painterly-phase3/03_compare_C_2d_sprite_idle_cam13.png) |
+| Approach B vs C Turn (`az=105`) | Turning azimuth inspection showing 3D parallax & grounded shadows vs billboard (`Total 117c`) | [04_compare_B_vs_C_rotated_az105.png](evidence/painterly-phase3/04_compare_B_vs_C_rotated_az105.png) |
+| Approach B vs C Attack (`t=0.44`) | Mid-swing `attack1` comparison with calligraphic sword ribbon (`Total 133c`) | [05_compare_B_vs_C_attack_t044.png](evidence/painterly-phase3/05_compare_B_vs_C_attack_t044.png) |
+| Living Diorama (`cam=41`) | Golden Glade After: perimeter ruins seated on terrain mounds, cool outer shade washes (`Total 111c`) | [06_golden_glade_after_cam41.png](evidence/painterly-phase3/06_golden_glade_after_cam41.png) |
+| Split Before/After (`cam=41`) | Side-by-side Split Original Baseline vs Phase 3 Painterly (`Total 192c`) | [07_golden_glade_split_cam41.png](evidence/painterly-phase3/07_golden_glade_split_cam41.png) |
+| Illustrated VFX (`cam=24`) | Calligraphic `SwordTrail`, gouache dust, crescent impact & warm amber slash (`Total 116c`) | [08_illustrated_vfx_slash_cam24.png](evidence/painterly-phase3/08_illustrated_vfx_slash_cam24.png) |
+| Scaling Benchmark (4 Fighters) | 4 combatants in Golden Glade (`Scene 106c / Total 146c`, 60 FPS) | [09_perf_4_combatants_cam41.png](evidence/painterly-phase3/09_perf_4_combatants_cam41.png) |
+| Scaling Benchmark (8 Fighters) | 8 combatants in Golden Glade (`Scene 154c / Total 214c`, 60 FPS) | [10_perf_8_combatants_cam41.png](evidence/painterly-phase3/10_perf_8_combatants_cam41.png) |
+| Live Game (`/?renderer=3d`) | Golden Glade in live arena with Iron Knight Excalibur Wave VFX & HUD | [11_live_game_golden_glade.png](evidence/painterly-phase3/11_live_game_golden_glade.png) |
+| Motion Rig Lab Regression | Zero-regression verification of `/dev/motion-rig-lab.html` (`attack2_ik_r2`) | [12_motion_rig_lab_regression.png](evidence/painterly-phase3/12_motion_rig_lab_regression.png) |
+
 ### Phase 2 — Production Hand-Painted Art & Controlled Comparisons (`docs/handoff/evidence/painterly-phase2/`)
 
 | Shot | View & Context | Evidence File |
@@ -65,11 +82,25 @@ Chronological log of experiments, visual comparisons, rejected approaches, and t
 - **First Iteration**: Drew `drawOverlayForPass` on the Before pass using `vx=0, vw=splitPx`, causing duplicate shifted nameplates left of the divider.
 - **Fix (Accepted)**: Projected both passes against full viewport width `(0, w)` while clipping `octx` to `[0, splitPx]` (Before) and `[splitPx, w]` (After), and blitted `EffectComposer` output through a clean viewport quad (`renderPostToViewport`) with accurate `renderPass` call/triangle capture.
 
+### Experiment 4 — Phase 3 Illustrated Sprite Filter & Outline Stage Caching
+- **Hypothesis**: Compare Phase 2 `Painterly 3D` (A), Phase 3 `UV-Repainted 3D` (B), and an additional `512×512` `IllustratedSpriteShader` 2D pass (4-quadrant Kuwahara brush + depth/luminance Sobel sepia ink + paper grain) (C), while eliminating the 706-draw-call duplication across shadow/outline passes.
+- **Finding**:
+  - `PainterlyOutlinePass` was previously re-rendering the entire `stageGroup` depth pass and triggering `shadowMap.autoUpdate` on secondary passes; reusing `sceneDepthTex` via `maskDepthTestMat` and instancing/merging Golden Glade foliage & masonry cut Total Draw Calls from **706** down to **111** (`Geo 230 -> 43`).
+  - Approach C's `Kuwahara + Sobel ink` filter looks crisp and storybook-painted at its baked camera angle (`03_compare_C_2d_sprite_idle_cam13.png`), but breaks down when orbiting (`04_compare_B_vs_C_rotated_az105.png`) due to billboard flatness, missing live ground contact shadows, missing dynamic directional rim/specular shifts, and prohibitive multi-gear frame memory.
+
 ---
 
-## 3. 3D vs Baked 2D Sprite Evaluation
+## 3. 3D vs Baked 2D Sprite Evaluation (Phase 2) & Three-Way Phase 3 Verdict
 
-Evaluated using the upgraded **3D vs Baked 2D Sprite Benchmark** (`512×512` mipmapped RenderTarget in Lab 2.0, [07_sprite_512_vs_3d_closeup.png](evidence/painterly-phase2/07_sprite_512_vs_3d_closeup.png)):
-- **Observed**: Upgrading the baked twin from `256×256` to `512×512` noticeably sharpened the armor and cape silhouette from the baked camera angle while rendering as 1 sprite billboard call. However, even at `512×512`, the baked twin visibly lacks real-time floor shadow casting, contact grounding (`DepthTexture` AO creases), dynamic directional light response, and camera parallax when orbiting.
-- **Trade-offs**: Supporting arbitrary camera azimuth/elevation, 10 heroes × 4 transferable gear slots (weapons, helmets, capes), and smooth 60 FPS IK combat (`attack2_ik_r2`) would require baking thousands of sprite frames per loadout. Real-time 3D `Painterly Fantasy` already sustains **60 FPS (16.7 ms)** (`Scene 348c / Total 706c` with shadow maps, post-processing, Depth-Aware AO, and silhouette outline).
-- **Decision**: **Keep real-time 3D painterly rendering**; do not migrate characters to 2D sprites.
+Evaluated across Approach **A** (Phase 2 Painterly 3D), **B** (Phase 3 UV-Repainted Illustrated 3D), and **C** (`512×512` Kuwahara+Sobel Illustrated 2D Sprite) using `setCharCompareMode('A'|'B'|'C')` in Art & Combat Lab 2.0 ([01](evidence/painterly-phase3/01_compare_A_phase2_knight_cam13.png), [02](evidence/painterly-phase3/02_compare_B_phase3_knight_cam13.png), [03](evidence/painterly-phase3/03_compare_C_2d_sprite_idle_cam13.png), [04](evidence/painterly-phase3/04_compare_B_vs_C_rotated_az105.png), [05](evidence/painterly-phase3/05_compare_B_vs_C_attack_t044.png)):
+
+| Criterion | Approach A (Phase 2 3D) | Approach B (Phase 3 UV-Repainted 3D) | Approach C (512×512 Kuwahara+Ink 2D Sprite) |
+| --- | --- | --- | --- |
+| **Idle & Detail Cohesion** | Clean but smoother 3D cloth/sword gradients | Crisp sepia seams, honey-gold trim, royal cerulean cape folds, matte blade ridge matching Golden Glade | Strong painted silhouette at baked angle, slight edge shimmer on fine trim |
+| **Movement & Attack Sync** | Smooth 60 FPS continuous IK | Smooth 60 FPS IK + continuous calligraphic `SwordTrail` attachment | Requires high-frame animation atlas baking; decouples 3D ribbon attachment |
+| **Turning (`az=105`)** | True continuous 3D parallax | True continuous 3D parallax | Flat billboard card skews relative to scene (`04_compare_B_vs_C_rotated_az105.png`) |
+| **Silhouette & Lighting** | Dynamic shadow & rim (`0.75px` sepia ink) | Dynamic shadow, cool periwinkle cavity AO, matte cloth response & crisp sepia contour | Baked directional lighting freezes when character rotates or crosses warm/cool terrain washes |
+| **Draw Calls & Memory** | `Scene 76c / Total 105c` (`Geo 43`) | `Scene 76c / Total 105c` (`+4` compact PNGs, `Geo 43`) | `Scene 89c / Total 118c` for 1 twin; scaling to 10 heroes × 4 gear slots demands GBs of atlases |
+| **Production Cost** | Low | Moderate (one-time offline UV bake per character) | Prohibitive (combinatorial multi-slot gear & angle baking) |
+
+- **Decision**: **Adopt Approach B (UV-repainted real-time 3D + illustration shading)** for production; retain Approach A (`phase2/`) as non-destructive comparison reference and keep Approach C inside Lab R&D only.

@@ -1,6 +1,15 @@
 # Painterly Asset Provenance & Licensing Manifest
 
-All Phase 2 painterly assets created under `public/assets/painterly/` are original works produced exclusively for `figther-ai` (`technic`). Zero proprietary assets from *Tree of Savior* or any third-party commercial game were extracted, ripped, or redistributed.
+All Phase 2 and Phase 3 painterly assets created under `public/assets/painterly/` are original works produced exclusively for `figther-ai` (`technic`). Zero proprietary assets from *Tree of Savior* or any third-party commercial game were extracted, ripped, or redistributed.
+
+---
+
+## 0. Generation Providers, Source Models & Licensing Terms
+
+- **AI Generation Provider**: Google Antigravity built-in Gemini image generation (`image-generator` subagent) used strictly for original stylized textures and foliage atlases (zero copyrighted reference sampling). Prompt themes specified hand-painted watercolor/gouache brush textures, warm sunlit cream/olive-gold meadow tones, cool slate-periwinkle moss shadows, seamless stone/gravel/moss surfaces, and isolated magenta-key botanical clusters.
+- **Deterministic Scripted Bakes (`tools/art/`)**: Node.js (`repaint_knight_uv.mjs`) + compiled C# `.NET System.Drawing` (`process_foliage_atlas.ps1`, `build_prop_textures.ps1`, `upgrade_knight_textures.ps1`, `bake_knight_painterly.ps1`) running offline on CPU.
+- **Immutable Project Character Source GLBs**: `public/assets/models/hero-knight.glb` (`node_0`, `KnightCapeMesh`) and `public/assets/models/knight-gear.glb` (`KnightHelmetMesh`, `KnightShieldMesh`, `KnightSwordMesh`). Geometry, skeletons, skin weights, and embedded baseline JPEGs remain untouched.
+- **Commercial Usage & Ownership**: Original project assets generated and synthesized specifically for `figther-ai` (`technic`) under repository ownership, cleared for internal and commercial distribution alongside the repository without third-party proprietary asset encumbrances.
 
 ---
 
@@ -19,10 +28,11 @@ All Phase 2 painterly assets created under `public/assets/painterly/` are origin
 | `public/assets/painterly/props/sanctuary_stone.jpg` | 1024×1024 | JPEG (sRGB) | Original procedural FBM ashlar masonry + mineral brushwork synthesized by [tools/art/build_prop_textures.ps1](../../tools/art/build_prop_textures.ps1) | Carved sanctuary archway voussoirs, pilasters, plinths, and stone lanterns | Original project asset (`figther-ai`) |
 | `public/assets/painterly/props/mossy_boulder.jpg` | 1024×1024 | JPEG (sRGB) | Original procedural FBM granite facets blended with `forest_moss.jpg` via [tools/art/build_prop_textures.ps1](../../tools/art/build_prop_textures.ps1) | Perimeter FBM-sculpted boulder clusters (`createMossyBoulder`) | Original project asset (`figther-ai`) |
 | `public/assets/painterly/props/tree_bark.jpg` | 1024×1024 | JPEG (sRGB) | Original vertical-grain oak bark ridge & furrow synthesis via [tools/art/build_prop_textures.ps1](../../tools/art/build_prop_textures.ps1) | Tapered spline `TubeGeometry` trunks & boughs | Original project asset (`figther-ai`) |
-| `public/assets/painterly/characters/knight/knight_body_painterly.png` | 1024×1024 | PNG (sRGB) | Non-destructive UV-locked bilateral denoise + palette harmony pass via [tools/art/upgrade_knight_textures.ps1](../../tools/art/upgrade_knight_textures.ps1) on existing repo GLB texture | `KnightBodyToSMat` painterly mode override (`flipY = false`) | Non-destructive texture pass on existing project character GLB (`hero-knight.glb`) |
-| `public/assets/painterly/characters/knight/knight_helmet_painterly.png` | 512×512 | PNG (sRGB) | Same UV-locked non-destructive enhancement pass | `KnightHelmetToSMat` painterly mode override | Non-destructive texture pass on existing project gear GLB (`knight-gear.glb`) |
-| `public/assets/painterly/characters/knight/knight_shield_painterly.png` | 512×512 | PNG (sRGB) | Same UV-locked non-destructive enhancement pass | `KnightShieldToSMat` painterly mode override | Non-destructive texture pass on existing project gear GLB (`knight-gear.glb`) |
-| `public/assets/painterly/characters/knight/knight_sword_painterly.png` | 512×512 | PNG (sRGB) | Same UV-locked non-destructive enhancement pass | `KnightSwordToSMat` painterly mode override | Non-destructive texture pass on existing project gear GLB (`knight-gear.glb`) |
+| `public/assets/painterly/characters/knight/knight_body_painterly.png` | 1024×1024 | PNG (sRGB) | UV-aware 3D mesh bake via [tools/art/repaint_knight_uv.mjs](../../tools/art/repaint_knight_uv.mjs) + [tools/art/bake_knight_painterly.ps1](../../tools/art/bake_knight_painterly.ps1) over immutable `hero-knight.glb` baseline (`node_0`, `KnightCapeMesh`): sepia ink seams, cool periwinkle cavity AO, cream bevel strokes, honey-gold trim, royal cerulean cape folds, 4-pass UV dilation | `KnightBodyToSMat` `phase3` override (`flipY = false`) | Non-destructive UV repaint over project `hero-knight.glb` |
+| `public/assets/painterly/characters/knight/knight_helmet_painterly.png` | 512×512 | PNG (sRGB) | Same UV-baked 3D crease/ridge/AO pipeline (`KnightHelmetMesh`) | `KnightHelmetToSMat` `phase3` override | Non-destructive UV repaint over project `knight-gear.glb` |
+| `public/assets/painterly/characters/knight/knight_shield_painterly.png` | 512×512 | PNG (sRGB) | Same UV-baked pipeline (`KnightShieldMesh`) | `KnightShieldToSMat` `phase3` override | Non-destructive UV repaint over project `knight-gear.glb` |
+| `public/assets/painterly/characters/knight/knight_sword_painterly.png` | 512×512 | PNG (sRGB) | Same UV-baked pipeline (`KnightSwordMesh`): matte slate-teal blade + pale center ridge | `KnightSwordToSMat` `phase3` override | Non-destructive UV repaint over project `knight-gear.glb` |
+| `public/assets/painterly/characters/knight/phase2/knight_*_painterly.png` | 1024 / 512 | PNG (sRGB) | Preserved Phase 2 bilateral denoise snapshots used by `setTextureVariant('phase2')` for A/B/C comparison | Approach A (`Phase 2`) reference textures | Non-destructive Phase 2 snapshot |
 
 ---
 
@@ -32,4 +42,6 @@ All Phase 2 painterly assets created under `public/assets/painterly/` are origin
 - **Asset Processing Scripts (`tools/art/`)**:
   - [tools/art/process_foliage_atlas.ps1](../../tools/art/process_foliage_atlas.ps1): Deterministic `.NET System.Drawing` magenta chroma-key removal + green spill cleanup + RGB dilation.
   - [tools/art/build_prop_textures.ps1](../../tools/art/build_prop_textures.ps1): Deterministic C# pixel-level FBM brushstroke generator for stonework, mossy boulders, and oak bark.
-  - [tools/art/upgrade_knight_textures.ps1](../../tools/art/upgrade_knight_textures.ps1): Deterministic bilateral cleanup and cool-crevice / gold-trim tonal lift for Knight textures.
+  - [tools/art/upgrade_knight_textures.ps1](../../tools/art/upgrade_knight_textures.ps1): Phase 2 deterministic bilateral cleanup and cool-crevice / gold-trim tonal lift for Knight textures.
+  - [tools/art/repaint_knight_uv.mjs](../../tools/art/repaint_knight_uv.mjs): Phase 3 GLB parser & UV-space 3D geometry guide baker (`CreaseInk`, `GeoAO`, `ConvexRidge`, `UpLight`, `PartMask`) reading `hero-knight.glb` and `knight-gear.glb` without altering them.
+  - [tools/art/bake_knight_painterly.ps1](../../tools/art/bake_knight_painterly.ps1): Phase 3 compiled C# UV-guided painterly baker producing the illustrated `knight_{body,helmet,shield,sword}_painterly.png` maps with 4-pass UV gutter dilation.

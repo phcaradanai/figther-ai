@@ -4,6 +4,25 @@
 
 ---
 
+### 2026-11-28 · Phase 3 — Iron Knight UV Illustration, Living Diorama & 84% Draw-Call Optimization
+
+- **ปัญหาที่แก้ (จากผลรีวิว Phase 2)**:
+  - ด้านตัวละคร: Bilateral denoise เดิมบน Iron Knight ยังเห็นการไล่เฉดแบบ 3D พลาสติกบนผ้าคลุมและดาบ และเส้นตะเข็บ/เงาร่องเกราะยังไม่คมระดับภาพวาด
+  - ด้านฉาก & VFX: ขอบฉาก Golden Glade ยังต้องการองค์ประกอบโอบล้อมนอกขอบเขต `[-16, +16]` + เฉดพื้นอุ่น/เย็นตัดกันชัดเจน และเส้นฟัน `SwordTrail` / particle เดิมยังเรียบเกินไป รวมถึง Draw Calls รวมใน Phase 2 สูงถึง `706c` (`230 Geo`)
+- **สิ่งที่พัฒนา**:
+  - **UV-Aware Iron Knight Repaint (`repaint_knight_uv.mjs` + `bake_knight_painterly.ps1`)**: Parse `hero-knight.glb` (`node_0`, `KnightCapeMesh`) และ `knight-gear.glb` โดยตรงโดยไม่แก้ GLB ต้นฉบับ เพื่อ bake แผนที่ `CreaseInk / GeoAO / ConvexRidge / UpLight / PartMask` แล้วเพนต์ลง UV ใหม่ (เส้นหมึกซีเปีย, เงาร่องสีฟ้าม่วงเย็น `#687ca6`, ขอบไฮไลต์ครีมอุ่น, ขอบทองน้ำผึ้ง, ผ้าคลุมน้ำเงินโคบอลต์-คราม, และดาบเนื้อด้านเทาอมฟ้า) พร้อมลด specular บนผ้า/ผิวใน `painterly_shader.js`
+  - **Three-Way Research (`A` vs `B` vs `C`)**: เพิ่ม `setCharCompareMode('A'|'B'|'C')` เทียบ Phase 2 (`A`), Phase 3 UV-Repainted 3D (`B`), และ `512×512` Illustrated 2D Sprite (`Kuwahara + Sobel ink`, `C`) ในมุมตรง หมุนข้าง (`az=105`) และท่าฟัน (`t=0.44`)
+  - **Living Diorama & Illustrated VFX**: เพิ่มโอ๊กรอบนอก 6 ต้น + โขดหินลาด 9 จุด + แนวซากกำแพงหิน 3 ฝั่งตั้งบนเนินดินหยาบ (`[-16, +16]` collision เดิม 100%) + ลายพื้นแสงอุ่น/ร่มเย็นใน `golden_scene.js`, เส้นฟัน `SwordTrail` พู่กันแห้งพร้อม `uv` ใน `chibi.js`, และ `makeParticleAtlas` / `holy_textures.js`
+  - **Performance Batching & Outline Optimization**: รวมพุ่มไม้ทั้ง 11 ต้น (`308` การ์ด) เป็น `InstancedMesh` 1 ชุด (`canopyInst`), รวมลำต้น/กิ่ง/โขดหิน/กำแพง/เถาวัลย์ด้วย `mergeGeometries`, หยุด `shadowMap.autoUpdate` ระหว่าง Outline/Sprite pass และใช้ `sceneDepthTex` แทนการเรนเดอร์ฉากซ้ำใน `PainterlyOutlinePass` รวมถึงกัน reverse-proxy non-loopback บน `POST /api/painterly-presets` (`403`)
+- **ผลตรวจ & Telemetry (`p50 / p95 / p99`, 0 console errors)**:
+  - **2 Combatants (`Original`)**: `FPS 58 | CPU p50=2.80 p95=3.90 p99=39.80ms | GPU p50=3.67 p95=4.31 p99=11.13ms | Scene 81c/100054t | Total 81c/100054t | Geo 39 Tex 38`
+  - **2 Combatants (`Painterly`)**: `FPS 57 | CPU p50=2.80 p95=4.50 p99=56.90ms | GPU p50=4.77 p95=5.96 p99=13.13ms | Scene 82c/100090t | Total 111c/138146t | Geo 43 Tex 53` (ลด Total จาก `706c` เหลือ `111c` = **-84.3%**)
+  - **4 Combatants (`Painterly`)**: `FPS 60 | CPU p50=3.40 p95=6.00 p99=13.20ms | GPU p50=6.39 p95=8.75 p99=9.98ms | Scene 106c/176396t | Total 146c/252603t | Geo 47 Tex 57`
+  - **8 Combatants (`Painterly`)**: `FPS 60 | CPU p50=4.60 p95=6.00 p99=11.10ms | GPU p50=5.49 p95=7.04 p99=27.18ms | Scene 154c/328736t | Total 214c/480941t | Geo 56 Tex 65`
+  - หลักฐานครบ 12 ภาพใน `docs/handoff/evidence/painterly-phase3/` และผลประเมิน `A/B/C` (ตัดสินเลือก **B**) ใน [painterly-art-history.md](painterly-art-history.md)
+
+---
+
 ### 2026-11-28 · Phase 2 — Hand-Painted Golden Glade Assets, Knight Albedo Pass & Technical Review Fixes
 
 - **ปัญหาที่แก้ (จากผลรีวิว Phase 1)**:

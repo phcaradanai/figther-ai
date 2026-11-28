@@ -1248,6 +1248,7 @@ export class ThreeRenderer {
         stageGroup: this.stage.group,
         targets,
         hiddenDuringMask: hidden,
+        sceneDepthTex: this.postStack.enabled ? this.postStack.lastDepthTexture : null,
         vx: 0,
         vy: 0,
         vw: this.width || window.innerWidth,

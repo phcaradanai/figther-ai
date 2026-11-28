@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -97,7 +98,7 @@ test('golden_glade Stage builds cleanly and disposes all tracked GPU resources',
     fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
     createLinearGradient: fakeGrad, createRadialGradient: fakeGrad,
     fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop,
-    closePath: noop, moveTo: noop, lineTo: noop, arc: noop, quadraticCurveTo: noop,
+    closePath: noop, moveTo: noop, lineTo: noop, arc: noop, ellipse: noop, quadraticCurveTo: noop,
     fill: noop, stroke: noop, save: noop, restore: noop, translate: noop, rotate: noop,
     createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
     putImageData: noop
@@ -109,6 +110,7 @@ test('golden_glade Stage builds cleanly and disposes all tracked GPU resources',
     const stage = new Stage(GAME_DATA.MAPS.golden_glade);
     assert.ok(stage.goldenCtrl, 'golden_glade must initialize goldenCtrl props controller');
     assert.ok(stage.disposables.length >= 25, `Expected tracked disposables, got ${stage.disposables.length}`);
+    assert.ok(stage.goldenCtrl.canopyInst?.count > 200, 'batched canopyInst must hold all inner & framing tree cards');
     assert.ok(stage.goldenCtrl.grassInst?.count > 0, 'clustered grass cards must be populated');
     assert.ok(stage.goldenCtrl.fernInst?.count > 0, 'clustered fern cards must be populated');
 
@@ -164,6 +166,9 @@ test('PainterlyMaterialController attaches to skinned Knight & Ninja, preserves 
     ctrl.applyPreset(BUILTIN_PRESETS.original_baseline, heroId);
     assert.ok(view.b.litMaterials.length >= 1, 'original fallback keeps litMaterials populated');
 
+    ctrl.setTextureVariant?.('phase2');
+    ctrl.setTextureVariant?.('phase3');
+
     ctrl.dispose();
     view.dispose();
   }
@@ -182,13 +187,10 @@ test('golden_glade exists in GAME_DATA.MAPS with walkable courtyard and spawns',
   }
 });
 
-test('/api/painterly-presets GET, auth guard, built-in protection, schema validation, and valid POST round-trip', { timeout: 10000 }, async (t) => {
-  const presetFilePath = path.join(__dirname, '../public/assets/presets/painterly_presets.json');
-  const hadFile = fs.existsSync(presetFilePath);
-  const originalJson = hadFile ? fs.readFileSync(presetFilePath, 'utf8') : null;
-  t.after(() => {
-    if (hadFile) fs.writeFileSync(presetFilePath, originalJson, 'utf8');
-  });
+test('/api/painterly-presets uses isolated temp store, enforces localhost & reverse-proxy auth, and protects built-ins', { timeout: 10000 }, async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'painterly-preset-test-'));
+  const isolatedPresetPath = path.join(tmpDir, 'painterly_presets.json');
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const serverPath = path.join(__dirname, '../server.js');
   const child = spawn(process.execPath, ['-e', `
@@ -201,7 +203,7 @@ test('/api/painterly-presets GET, auth guard, built-in protection, schema valida
     };
     require(${JSON.stringify(serverPath)});
   `], {
-    env: { ...process.env, PORT: '0' },
+    env: { ...process.env, PORT: '0', PAINTERLY_PRESETS_PATH: isolatedPresetPath },
     stdio: ['ignore', 'ignore', 'pipe', 'ipc']
   });
   t.after(() => child.kill());
@@ -233,6 +235,13 @@ test('/api/painterly-presets GET, auth guard, built-in protection, schema valida
   assert.equal(getRes.status, 200);
   assert.equal(getRes.json.schema, PAINTERLY_SCHEMA_VERSION);
 
+  // Reverse-proxied non-loopback client -> 403 even with confirm header
+  const proxyRes = await postJson(
+    { 'X-Painterly-Confirm': 'publish', 'X-Forwarded-For': '203.0.113.5' },
+    { schema: PAINTERLY_SCHEMA_VERSION, activeId: 'painterly_fantasy', presets: {} }
+  );
+  assert.equal(proxyRes.status, 403);
+
   // Missing X-Painterly-Confirm header -> 403
   const unauthRes = await postJson({}, { schema: PAINTERLY_SCHEMA_VERSION, activeId: 'painterly_fantasy', presets: {} });
   assert.equal(unauthRes.status, 403);
@@ -255,7 +264,7 @@ test('/api/painterly-presets GET, auth guard, built-in protection, schema valida
   );
   assert.equal(badSchemaRes.status, 400);
 
-  // Valid custom preset publish -> 200
+  // Valid custom preset publish -> 200 written ONLY to isolated temp file
   const goodPreset = clonePreset(BUILTIN_PRESETS.painterly_fantasy);
   goodPreset.id = 'test_custom_publish';
   goodPreset.name = 'Test Custom Publish';
@@ -266,4 +275,5 @@ test('/api/painterly-presets GET, auth guard, built-in protection, schema valida
   );
   assert.equal(okRes.status, 200);
   assert.equal(okRes.body.activeId, 'test_custom_publish');
+  assert.equal(fs.existsSync(isolatedPresetPath), true);
 });

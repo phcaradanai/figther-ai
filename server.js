@@ -147,7 +147,9 @@ const server = http.createServer((req, res) => {
   }
 
   if (parsedUrl.pathname === '/api/painterly-presets') {
-    const presetFilePath = path.join(__dirname, 'public', 'assets', 'presets', 'painterly_presets.json');
+    const presetFilePath = process.env.PAINTERLY_PRESETS_PATH
+      ? path.resolve(process.env.PAINTERLY_PRESETS_PATH)
+      : path.join(__dirname, 'public', 'assets', 'presets', 'painterly_presets.json');
     if (req.method === 'GET') {
       fs.readFile(presetFilePath, 'utf8', (err, text) => {
         if (err) {
@@ -161,11 +163,19 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (req.method === 'POST') {
+      const isLoopbackIp = (ip) => {
+        const clean = String(ip || '').trim().toLowerCase().replace(/^for="?\[?|\]?"?$/g, '').split(':')[0];
+        return ip === '::1' || ip === '::ffff:127.0.0.1' || clean === '127.0.0.1' || clean === 'localhost' || ip === '[::1]';
+      };
       const remoteAddr = req.socket?.remoteAddress || '';
-      const isLoopback = remoteAddr === '127.0.0.1' || remoteAddr === '::1' || remoteAddr === '::ffff:127.0.0.1';
-      if (!isLoopback && process.env.PAINTERLY_ALLOW_REMOTE_PUBLISH !== '1') {
+      const xff = req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : '';
+      const xri = req.headers['x-real-ip'] ? String(req.headers['x-real-ip']).trim() : '';
+      const fwdMatch = req.headers['forwarded'] ? String(req.headers['forwarded']).match(/for=([^;,\s]+)/i) : null;
+      const proxiedIp = xff || xri || (fwdMatch ? fwdMatch[1] : '');
+      const isLocalOrigin = isLoopbackIp(remoteAddr) && (!proxiedIp || isLoopbackIp(proxiedIp));
+      if (!isLocalOrigin && process.env.PAINTERLY_ALLOW_REMOTE_PUBLISH !== '1') {
         res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, error: 'Publishing presets is restricted to localhost' }));
+        res.end(JSON.stringify({ ok: false, error: 'Publishing presets is restricted to direct localhost connections' }));
         return;
       }
       if (req.headers['x-painterly-confirm'] !== 'publish') {

@@ -53,14 +53,15 @@ Both the live game (`/?renderer=3d`) and **Art & Combat Lab 2.0** (`/dev/art-com
 
 ## 5. Performance & Regression Comparison (Measured in Browser)
 
-Measured live on `http://localhost:3010/dev/art-combat-lab.html` (`Golden Glade · Duel`, `0.15s`, `cam=41`, `Painterly Fantasy` vs `Original Baseline`):
+Measured live on `http://localhost:3010/dev/art-combat-lab.html` (`Golden Glade · Duel`, `cam=41`, real uncapped `nativeNow` CPU timings & `EXT_disjoint_timer_query_webgl2` GPU timings):
 
-| Mode | FPS | Frame Time | Scene Pass (Calls / Tris) | Total Incl. Shadows, Post & Outline (Calls / Tris) | Geometries / Textures |
-| --- | --- | --- | --- | --- | --- |
-| **Original Baseline** (`Original (4)`) | 60 FPS | 16.7 ms | 348 / 87,652 | 348 / 87,652 | 230 / 55 |
-| **Painterly Fantasy** (`Single (3)`) | 60 FPS | 16.7 ms | 348 / 87,592 | 706 / 174,911 | 230 / 55 |
-| **Close-Up 3D** (`cam=13`, `Single`) | 60 FPS | 16.7 ms | 258 / 85,366 | 526 / 170,459 | 230 / 55 |
-| **Close-Up + 512×512 Sprite Twin** | 60 FPS | 16.7 ms | 278 / 124,164 | 549 / 209,619 | 230 / 56 |
+| Configuration | FPS | CPU ms (P50 / P95 / P99) | GPU ms (P50 / P95 / P99) | Scene Pass | Total Incl. Shadows, Post & Outline | Geo / Tex |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Phase 2 Baseline (`Painterly`, 2 fighters)** | 60 | `—` *(capped frame timer)* | `—` | 348c / 87,592t | 706c / 174,911t | 230 / 55 |
+| **Phase 3 `Original Baseline` (2 fighters)** | 58 | 2.80 / 3.90 / 39.80 | 3.67 / 4.31 / 11.13 | 81c / 100,054t | 81c / 100,054t | 39 / 38 |
+| **Phase 3 `Painterly Fantasy` (2 fighters)** | 57–60 | 2.80 / 4.50 / 56.90 | 4.77 / 5.96 / 13.13 | 82c / 100,090t | **111c / 138,146t** | **43 / 53** |
+| **Phase 3 `Painterly Fantasy` (4 fighters)** | 60 | 3.40 / 6.00 / 13.20 | 6.39 / 8.75 / 9.98 | 106c / 176,396t | 146c / 252,603t | 47 / 57 |
+| **Phase 3 `Painterly Fantasy` (8 fighters)** | 60 | 4.60 / 6.00 / 11.10 | 5.49 / 7.04 / 27.18 | 154c / 328,736t | 214c / 480,941t | 56 / 65 |
 
 - All existing animations, IK (`attack2_ik_r2`), foot locks, hit-stop, blade-contact hit sync, `KnightHolyVFX` + `FxSystem`, Motion Rig Lab, and live multiplayer combat remain 100% intact.
 
@@ -77,3 +78,19 @@ Measured live on `http://localhost:3010/dev/art-combat-lab.html` (`Golden Glade 
    - Restricted `/api/painterly-presets` `POST` to localhost + `X-Painterly-Confirm: publish`, enforced full schema/range/hex validation (`validatePresetStorePayload`), prevented built-in presets from being overwritten (`403`), and prevented stale `localStorage`/server caches from overriding updated built-in presets.
 4. **Asset Provenance**: Documented in [asset-provenance-manifest.md](asset-provenance-manifest.md).
 5. **Baked 2D Sprite Verdict**: Keep real-time 3D + painterly shader pipeline (see [painterly-art-history.md](painterly-art-history.md#3-3d-vs-baked-2d-sprite-evaluation)).
+
+---
+
+## 7. Phase 3 Character Illustration, Living Diorama & Performance Batching
+
+1. **UV-Aware Iron Knight Repainting (`tools/art/repaint_knight_uv.mjs`, `tools/art/bake_knight_painterly.ps1`, `public/js/three/painterly_shader.js`)**:
+   - Parsed immutable `hero-knight.glb` and `knight-gear.glb` in 3D, baked UV-space `CreaseInk`, `GeoAO`, `ConvexRidge`, `UpLight`, and `PartMask` maps, and painted sepia internal ink seams, cool periwinkle ambient shadows (`#687ca6`), cream edge highlights, warm honey-gold trim, royal cerulean cape folds, and matte slate-teal broadsword shading with 4-pass gutter dilation.
+   - Added `lights_physical_fragment` matte cloth/skin specular suppression + `lights_fragment_end` wrapped diffuse shading in `painterly_shader.js`, while preserving `setTextureVariant('phase2'|'phase3')`.
+2. **Living Diorama Composition (`public/js/three/golden_scene.js`)**:
+   - Added Tree-of-Savior warm sunlit clearing vs cool cerulean-periwinkle outer shade terrain washes (`createGoldenTerrainMaterial()`), 6 outer framing oaks, 9 perimeter mossy earth/boulder embankments, 3 ruined ashlar wall wings seated on terrain-blended rubble terraces, and ambient leaf-petal drift particles — keeping playable collision bounds `[-16, +16]` untouched.
+3. **Art-Directed Combat VFX (`public/js/three/textures.js`, `chibi.js`, `holy_textures.js`)**:
+   - Added dry-brush calligraphic `SwordTrail` ribbon (`makePainterlyTrailTexture` + UV attributes in `chibi.js`), botanical midrib leaf particles, crisp diamond sparks, and gouache flare/crescent shapes (`holy_textures.js`).
+4. **84% Draw-Call Reduction & Security Hardening**:
+   - Batched all 11 tree canopies (`308` cards) into 1 `InstancedMesh` (`canopyInst`) and merged static trunks, contact shadows, boulders/embankments, stonework, and ivy via `mergeGeometries`.
+   - Paused `renderer.shadowMap.autoUpdate` during `PainterlyOutlinePass` and sprite baking, and added `maskDepthTestMat` reusing `sceneDepthTex` so `PainterlyOutlinePass` skips re-rendering static stage geometry (`Total` dropped from **706** -> **111** calls; `Geo` **230** -> **43**).
+   - Hardened `server.js` against reverse-proxy header forwarding (`x-forwarded-for`, `x-real-ip`, `forwarded` non-loopback -> `403`).

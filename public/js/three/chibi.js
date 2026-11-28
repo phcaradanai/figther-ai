@@ -10,7 +10,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { makeToonRamp } from './textures.js';
+import { makePainterlyTrailTexture, makeToonRamp } from './textures.js';
+
+let _sharedTrailTex = null;
+function getSharedTrailTexture() {
+  if (!_sharedTrailTex && typeof document !== 'undefined') {
+    _sharedTrailTex = makePainterlyTrailTexture();
+  }
+  return _sharedTrailTex;
+}
 import { buildKnightLocomotion, knightIdle } from './knight_motion.js';
 import { buildKnightAttacks, buildKnightSkills, KNIGHT_AIRBORNE, KNIGHT_STRIKES } from './knight_attacks.js';
 import { buildNinjaLocomotion, ninjaIdle } from './ninja_motion.js';
@@ -2268,6 +2276,7 @@ class SwordTrail {
     const rows = 3;
     const verts = new Float32Array(this.maxSamples * rows * 3);
     const colors = new Float32Array(this.maxSamples * rows * 4);
+    const uvs = new Float32Array(this.maxSamples * rows * 2);
     const indices = [];
     for (let i = 0; i < this.maxSamples - 1; i++) {
       const a = i * rows, b = a + rows;
@@ -2277,12 +2286,13 @@ class SwordTrail {
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute('position', new THREE.BufferAttribute(verts, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('color', new THREE.BufferAttribute(colors, 4).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2).setUsage(THREE.DynamicDrawUsage));
     this.geo.setIndex(indices);
     this.geo.setDrawRange(0, 0);
 
-    // Normal blending with per-vertex RGBA alpha: the saturated body keeps the arc readable
-    // on bright floors, and it still works on transparent My Item preview canvases.
+    // Normal blending with per-vertex RGBA alpha + calligraphic dry-brush trail texture
     this.mat = new THREE.MeshBasicMaterial({
+      map: getSharedTrailTexture(),
       vertexColors: true,
       transparent: true,
       opacity: 1,
@@ -2354,17 +2364,22 @@ class SwordTrail {
     this.mesh.visible = true;
     const pos = this.geo.attributes.position.array;
     const col = this.geo.attributes.color.array;
+    const uvs = this.geo.attributes.uv.array;
     for (let i = 0; i < n; i++) {
       const s = this.samples[i];
       const u = i / (n - 1);
       const fade = Math.pow(Math.max(0, 1 - s.age / this.life), 1.4) * Math.pow(u, 1.2);
       const vi = i * 9;
       const ci = i * 12;
+      const uvi = i * 6;
       pos[vi] = s.b.x; pos[vi + 1] = s.b.y; pos[vi + 2] = s.b.z;
       pos[vi + 3] = s.b.x + (s.t.x - s.b.x) * 0.5;
       pos[vi + 4] = s.b.y + (s.t.y - s.b.y) * 0.5;
       pos[vi + 5] = s.b.z + (s.t.z - s.b.z) * 0.5;
       pos[vi + 6] = s.t.x; pos[vi + 7] = s.t.y; pos[vi + 8] = s.t.z;
+      uvs[uvi] = u; uvs[uvi + 1] = 0.0;
+      uvs[uvi + 2] = u; uvs[uvi + 3] = 0.5;
+      uvs[uvi + 4] = u; uvs[uvi + 5] = 1.0;
       const { root, mid, edge } = this.trailColors;
       // Clear root, saturated body, white-hot edge.
       col[ci] = root[0]; col[ci + 1] = root[1]; col[ci + 2] = root[2]; col[ci + 3] = 0;
@@ -2373,6 +2388,7 @@ class SwordTrail {
     }
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
+    this.geo.attributes.uv.needsUpdate = true;
     this.geo.setDrawRange(0, (n - 1) * 12);
   }
 

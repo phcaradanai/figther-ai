@@ -533,6 +533,7 @@
     import { createLabInspectorUI } from '/dev/art_combat_lab_ui.js';
 
     const DT = 1 / 60;
+    const nativeNow = performance.now.bind(performance);
 
     // Deterministic simulation clock & RNG for exact before/after playback
     let simNowMs = 1000;
@@ -555,6 +556,8 @@
     renderer.setPixelRatio(dpr);
     renderer.info.autoReset = false;
     renderer.shadowMap.enabled = true;
+    const gl = renderer.getContext();
+    const gpuTimerExt = gl && typeof gl.getExtension === 'function' ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -696,11 +699,101 @@
     let knightCtrl = null;
     let ninjaCtrl = null;
 
-    // Optional 2D Sprite R&D Evaluation Twin
+    // Optional 2D Sprite R&D Evaluation Twin (Approach C: Kuwahara + Warm-Sepia Ink Shader)
     let spriteEvalEnabled = false;
     let spriteBillboard = null;
+    let spriteRawRT = null;
     let spriteEvalRT = null;
+    let spritePostScene = null;
+    let spritePostCam = null;
+    let spritePostMat = null;
     let lastSpriteBakeAt = -1;
+    let lastBakePresetId = null;
+    let charCompareMode = 'B'; // 'A' = Phase 2, 'B' = Phase 3 UV-repainted 3D, 'C' = B + Illustrated 512x512 Sprite
+
+    // Multi-fighter benchmark state (2 / 4 / 8 combatants) & uncapped CPU/GPU perf sampler
+    const extraFighters = [];
+    const cpuFrameSamples = [];
+    const gpuFrameSamples = [];
+    let pendingGpuQuery = null;
+    let lastPerfReport = {
+      samples: 0,
+      fps: 60,
+      cpuMs: { mean: 0, p50: 0, p95: 0, p99: 0 },
+      gpuMs: null,
+      sceneCalls: 0,
+      sceneTris: 0,
+      totalCalls: 0,
+      totalTris: 0,
+      geometries: 0,
+      textures: 0,
+      combatants: 2
+    };
+
+    function computePercentiles(arr) {
+      if (!arr.length) return { mean: 0, p50: 0, p95: 0, p99: 0 };
+      const sorted = [...arr].sort((a, b) => a - b);
+      const pick = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)))];
+      const mean = sorted.reduce((s, v) => s + v, 0) / sorted.length;
+      return {
+        mean: +mean.toFixed(3),
+        p50: +pick(0.50).toFixed(3),
+        p95: +pick(0.95).toFixed(3),
+        p99: +pick(0.99).toFixed(3)
+      };
+    }
+
+    function setCombatantCount(count = 2) {
+      const targetExtra = Math.max(0, Math.min(6, (Number(count) || 2) - 2));
+      while (extraFighters.length > targetExtra) {
+        const ef = extraFighters.pop();
+        ef.ctrl.dispose();
+        ef.view.dispose();
+        ef.shadow.removeFromParent();
+        ef.shadow.geometry.dispose();
+        ef.shadow.material.dispose();
+      }
+      const ringSlots = [
+        [-3.4, -2.2, 0.5, 'knight'],
+        [3.4, -2.2, 2.6, 'ninja'],
+        [-3.6, 2.4, -0.5, 'ninja'],
+        [3.6, 2.4, -2.6, 'knight'],
+        [0.0, -4.1, 1.57, 'knight'],
+        [0.0, 4.1, -1.57, 'ninja']
+      ];
+      while (extraFighters.length < targetExtra) {
+        const idx = extraFighters.length;
+        const [rx, rz, rf, heroId] = ringSlots[idx % ringSlots.length];
+        const fighter = makeFighter(`bench_${idx}`, heroId, `Spar_${idx + 3}`, { x: rx, y: 0, z: rz, facing: rf });
+        fighter.state = idx % 2 === 0 ? 'attack' : 'move';
+        fighter.comboStep = (idx % 3) + 1;
+        const view = new ChibiView(fighter);
+        scene.add(view.root);
+        const ctrl = attachPainterlyController(view, { heroId });
+        const shGeo = new THREE.PlaneGeometry(1.15, 1.15);
+        const shMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.9, depthWrite: false });
+        const shadow = new THREE.Mesh(shGeo, shMat);
+        shadow.rotation.x = -Math.PI / 2;
+        shadow.position.set(rx, 0.024, rz);
+        scene.add(shadow);
+        extraFighters.push({ fighter, view, ctrl, shadow, baseX: rx, baseZ: rz, phase: idx * 1.15 });
+      }
+      cpuFrameSamples.length = 0;
+      gpuFrameSamples.length = 0;
+      return 2 + extraFighters.length;
+    }
+
+    function setCharCompareMode(mode = 'B') {
+      const m = ['A', 'B', 'C'].includes(mode) ? mode : 'B';
+      charCompareMode = m;
+      const variant = m === 'A' ? 'phase2' : 'phase3';
+      knightCtrl?.setTextureVariant?.(variant);
+      spriteEvalEnabled = (m === 'C');
+      const chk = document.getElementById('chkSpriteEval');
+      if (chk) chk.checked = spriteEvalEnabled;
+      lastSpriteBakeAt = -1;
+      return m;
+    }
 
     knightVfx.attachHoly({
       fx,
@@ -1027,6 +1120,18 @@
         knightView.update(knight, { dt, fx, floorY: fx.ctx.floorY });
         ninjaView.update(ninja, { dt, fx, floorY: fx.ctx.floorY });
 
+        for (const ef of extraFighters) {
+          const efT = labState.simTime + ef.phase;
+          ef.fighter.x = ef.baseX + Math.sin(efT * 1.4) * 0.45;
+          ef.fighter.z = ef.baseZ + Math.cos(efT * 1.1) * 0.45;
+          ef.fighter.facing = Math.atan2(-ef.fighter.z, -ef.fighter.x);
+          ef.fighter.state = ((Math.floor(efT * 2.2) % 3) === 0) ? 'attack' : 'move';
+          ef.fighter.comboStep = (Math.floor(efT * 2.2) % 3) + 1;
+          ef.view.update(ef.fighter, { dt, fx, floorY: fx.ctx.floorY });
+          const efFy = stage.floorY(ef.fighter.x, ef.fighter.z, ef.fighter.y + 0.1) ?? 0;
+          ef.shadow.position.set(ef.fighter.x, efFy + 0.024, ef.fighter.z);
+        }
+
         for (const [pl, shadow, ring] of [[knight, knightShadow, knightRing], [ninja, ninjaShadow, ninjaRing]]) {
           const fy = stage.floorY(pl.x, pl.z, pl.y + 0.1) ?? 0;
           shadow.position.set(pl.x, fy + 0.024, pl.z);
@@ -1160,7 +1265,7 @@
       postStack.apply(preset.post);
 
       const gs = preset.lighting || {};
-      for (const sh of [knightShadow, ninjaShadow]) {
+      for (const sh of [knightShadow, ninjaShadow, ...extraFighters.map((e) => e.shadow)]) {
         sh.material.color.set(gs.contactShadowColor || '#ffffff');
         sh.scale.setScalar(gs.contactShadowScale ?? 1.08);
         sh.material.opacity = gs.contactShadowStrength ?? 0.92;
@@ -1168,8 +1273,123 @@
 
       knightCtrl.applyPreset(resolveCharacterPreset(preset, 'knight'), 'knight');
       ninjaCtrl.applyPreset(resolveCharacterPreset(preset, 'ninja'), 'ninja');
+      for (const ef of extraFighters) {
+        ef.ctrl.applyPreset(resolveCharacterPreset(preset, ef.fighter.heroId), ef.fighter.heroId);
+      }
       applyVfxConfig(preset.vfx || BUILTIN_PRESETS.painterly_fantasy.vfx);
       return activeCam;
+    }
+
+    function ensureIllustratedSpritePass() {
+      if (spriteRawRT) return;
+      spriteRawRT = new THREE.WebGLRenderTarget(512, 512, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthTexture: new THREE.DepthTexture(512, 512, THREE.UnsignedShortType)
+      });
+      spriteEvalRT = new THREE.WebGLRenderTarget(512, 512, {
+        minFilter: THREE.LinearMipmapLinearFilter,
+        magFilter: THREE.LinearFilter,
+        generateMipmaps: true
+      });
+      spriteEvalRT.texture.colorSpace = THREE.SRGBColorSpace;
+      spritePostScene = new THREE.Scene();
+      spritePostCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      spritePostMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        uniforms: {
+          tColor: { value: spriteRawRT.texture },
+          tDepth: { value: spriteRawRT.depthTexture },
+          uTexel: { value: new THREE.Vector2(1 / 512, 1 / 512) }
+        },
+        vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+        fragmentShader: /* glsl */`
+          uniform sampler2D tColor;
+          uniform sampler2D tDepth;
+          uniform vec2 uTexel;
+          varying vec2 vUv;
+
+          void quadStats(ivec2 xRange, ivec2 yRange, out vec3 meanCol, out float varSum) {
+            vec3 s = vec3(0.0);
+            vec3 s2 = vec3(0.0);
+            float cnt = 0.0;
+            for (int y = -2; y <= 2; y++) {
+              if (y < yRange.x || y > yRange.y) continue;
+              for (int x = -2; x <= 2; x++) {
+                if (x < xRange.x || x > xRange.y) continue;
+                vec3 c = texture2D(tColor, clamp(vUv + vec2(float(x), float(y)) * uTexel, 0.0, 1.0)).rgb;
+                s += c;
+                s2 += c * c;
+                cnt += 1.0;
+              }
+            }
+            meanCol = s / max(1.0, cnt);
+            vec3 v = max(vec3(0.0), s2 / max(1.0, cnt) - meanCol * meanCol);
+            varSum = v.r + v.g + v.b;
+          }
+
+          void main() {
+            vec4 center = texture2D(tColor, vUv);
+            // Outer alpha boundary contour detection
+            float aN = 0.0;
+            aN = max(aN, texture2D(tColor, vUv + vec2(uTexel.x * 1.4, 0.0)).a);
+            aN = max(aN, texture2D(tColor, vUv - vec2(uTexel.x * 1.4, 0.0)).a);
+            aN = max(aN, texture2D(tColor, vUv + vec2(0.0, uTexel.y * 1.4)).a);
+            aN = max(aN, texture2D(tColor, vUv - vec2(0.0, uTexel.y * 1.4)).a);
+            vec3 inkCol = vec3(0.24, 0.17, 0.15);
+
+            if (center.a < 0.08) {
+              float edge = smoothstep(0.15, 0.85, aN) * 0.72;
+              if (edge < 0.03) discard;
+              gl_FragColor = vec4(inkCol, edge);
+              return;
+            }
+
+            // 4-quadrant Kuwahara painterly brush filter across opaque texels
+            vec3 m0, m1, m2, m3; float v0, v1, v2, v3;
+            quadStats(ivec2(-2, 0), ivec2(-2, 0), m0, v0);
+            quadStats(ivec2(0, 2), ivec2(-2, 0), m1, v1);
+            quadStats(ivec2(-2, 0), ivec2(0, 2), m2, v2);
+            quadStats(ivec2(0, 2), ivec2(0, 2), m3, v3);
+            vec3 painted = m0; float bestV = v0;
+            if (v1 < bestV) { bestV = v1; painted = m1; }
+            if (v2 < bestV) { bestV = v2; painted = m2; }
+            if (v3 < bestV) { painted = m3; }
+
+            // Blend 65% Kuwahara brush with 35% crisp detail
+            vec3 col = mix(center.rgb, painted, 0.65);
+
+            // Internal depth + luma Sobel warm-sepia illustration crease linework
+            float dL = texture2D(tDepth, vUv - vec2(uTexel.x, 0.0)).r;
+            float dR = texture2D(tDepth, vUv + vec2(uTexel.x, 0.0)).r;
+            float dU = texture2D(tDepth, vUv - vec2(0.0, uTexel.y)).r;
+            float dD = texture2D(tDepth, vUv + vec2(0.0, uTexel.y)).r;
+            float dEdge = smoothstep(0.008, 0.030, abs(dR - dL) + abs(dD - dU));
+
+            float lL = dot(texture2D(tColor, vUv - vec2(uTexel.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+            float lR = dot(texture2D(tColor, vUv + vec2(uTexel.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+            float lU = dot(texture2D(tColor, vUv - vec2(0.0, uTexel.y)).rgb, vec3(0.299, 0.587, 0.114));
+            float lD = dot(texture2D(tColor, vUv + vec2(0.0, uTexel.y)).rgb, vec3(0.299, 0.587, 0.114));
+            float lEdge = smoothstep(0.16, 0.42, abs(lR - lL) + abs(lD - lU));
+
+            float lineInk = clamp(max(dEdge * 0.65, lEdge * 0.45), 0.0, 0.72);
+            col = mix(col, inkCol, lineInk * 0.58);
+
+            // Subtle watercolor paper grain
+            float paper = fract(sin(dot(vUv * 512.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+            col *= 1.0 + paper * 0.035;
+
+            gl_FragColor = vec4(clamp(col, 0.0, 1.0), center.a);
+          }
+        `
+      });
+      spritePostScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), spritePostMat));
+      const mat = new THREE.SpriteMaterial({ map: spriteEvalRT.texture, transparent: true });
+      spriteBillboard = new THREE.Sprite(mat);
+      spriteBillboard.scale.set(2.4, 2.4, 1);
+      scene.add(spriteBillboard);
     }
 
     function updateSpriteEvaluationTwin(preset) {
@@ -1177,54 +1397,59 @@
         if (spriteBillboard) spriteBillboard.visible = false;
         return;
       }
-      if (!spriteEvalRT) {
-        spriteEvalRT = new THREE.WebGLRenderTarget(512, 512, {
-          minFilter: THREE.LinearMipmapLinearFilter,
-          magFilter: THREE.LinearFilter,
-          generateMipmaps: true
-        });
-        spriteEvalRT.texture.colorSpace = THREE.SRGBColorSpace;
-        const mat = new THREE.SpriteMaterial({ map: spriteEvalRT.texture, transparent: true });
-        spriteBillboard = new THREE.Sprite(mat);
-        spriteBillboard.scale.set(2.4, 2.4, 1);
-        scene.add(spriteBillboard);
-      }
-      if (Math.abs(labState.simTime - lastSpriteBakeAt) > 0.015 || labState.paused) {
+      ensureIllustratedSpritePass();
+      if (Math.abs(labState.simTime - lastSpriteBakeAt) > 0.015 || lastBakePresetId !== preset.id || labState.paused) {
         lastSpriteBakeAt = labState.simTime;
+        lastBakePresetId = preset.id;
         const prevBg = scene.background;
         const prevFog = scene.fog;
         const prevStage = stage.group.visible;
         const prevNinja = ninjaView.root.visible;
         const prevSprite = spriteBillboard.visible;
+        const prevShadowAuto = renderer.shadowMap.autoUpdate;
+        const prevExtras = extraFighters.map((e) => e.view.root.visible);
         const prevRT = renderer.getRenderTarget();
         const prevScissor = renderer.getScissorTest();
         const prevClearAlpha = renderer.getClearAlpha();
 
-        scene.background = null;
-        scene.fog = null;
-        stage.group.visible = false;
-        ninjaView.root.visible = false;
-        spriteBillboard.visible = false;
+        try {
+          renderer.shadowMap.autoUpdate = false;
+          scene.background = null;
+          scene.fog = null;
+          stage.group.visible = false;
+          ninjaView.root.visible = false;
+          spriteBillboard.visible = false;
+          for (const ef of extraFighters) ef.view.root.visible = false;
 
-        const bakeCam = new THREE.OrthographicCamera(-1.4, 1.4, 1.4, -1.4, 0.2, 40);
-        const dir = new THREE.Vector3().subVectors(cameraRig.perspective.position, labState.camTargetOffset).normalize();
-        bakeCam.position.set(knight.x, knight.y + 0.85, knight.z).addScaledVector(dir, 10);
-        bakeCam.lookAt(knight.x, knight.y + 0.85, knight.z);
+          const bakeCam = new THREE.OrthographicCamera(-1.4, 1.4, 1.4, -1.4, 0.2, 40);
+          const dir = new THREE.Vector3().subVectors(cameraRig.perspective.position, labState.camTargetOffset).normalize();
+          bakeCam.position.set(knight.x, knight.y + 0.85, knight.z).addScaledVector(dir, 10);
+          bakeCam.lookAt(knight.x, knight.y + 0.85, knight.z);
 
-        renderer.setScissorTest(false);
-        renderer.setRenderTarget(spriteEvalRT);
-        renderer.setClearColor(0x000000, 0);
-        renderer.clear(true, true, true);
-        renderer.render(scene, bakeCam);
+          renderer.setScissorTest(false);
+          renderer.setViewport(0, 0, 512, 512);
+          renderer.setRenderTarget(spriteRawRT);
+          renderer.setClearColor(0x000000, 0);
+          renderer.clear(true, true, true);
+          renderer.render(scene, bakeCam);
 
-        renderer.setRenderTarget(prevRT);
-        renderer.setClearAlpha(prevClearAlpha);
-        renderer.setScissorTest(prevScissor);
-        scene.background = prevBg;
-        scene.fog = prevFog;
-        stage.group.visible = prevStage;
-        ninjaView.root.visible = prevNinja;
-        spriteBillboard.visible = prevSprite;
+          // Run illustration filter shader -> spriteEvalRT
+          renderer.setRenderTarget(spriteEvalRT);
+          renderer.setClearColor(0x000000, 0);
+          renderer.clear(true, true, false);
+          renderer.render(spritePostScene, spritePostCam);
+        } finally {
+          renderer.setRenderTarget(prevRT);
+          renderer.setClearAlpha(prevClearAlpha);
+          renderer.setScissorTest(prevScissor);
+          renderer.shadowMap.autoUpdate = prevShadowAuto;
+          scene.background = prevBg;
+          scene.fog = prevFog;
+          stage.group.visible = prevStage;
+          ninjaView.root.visible = prevNinja;
+          spriteBillboard.visible = prevSprite;
+          for (let i = 0; i < extraFighters.length; i++) extraFighters[i].view.root.visible = prevExtras[i];
+        }
       }
       spriteBillboard.visible = true;
       spriteBillboard.position.set(knight.x + 1.05, knight.y + 0.92, knight.z - 1.05);
@@ -1332,14 +1557,16 @@
         if (preset.shader?.mode !== 'original' && (preset.shader?.outlineWidth ?? 0) > 0.01) {
           outlinePass.render(renderer, scene, cam, {
             stageGroup: stage.group,
-            targets: [knightView.root, ninjaView.root],
+            targets: [knightView.root, ninjaView.root, ...extraFighters.map((e) => e.view.root)],
             hiddenDuringMask: [
-              knightShadow, ninjaShadow, knightRing, ninjaRing, guardDome,
+              knightShadow, ninjaShadow, ...extraFighters.map((e) => e.shadow),
+              knightRing, ninjaRing, guardDome,
               spriteBillboard,
               fx.group, fx.add.points, fx.norm.points,
               knightVfx.group, knightVfx.holy?.group,
               knightView.swordTrail?.mesh
             ].filter(Boolean),
+            sceneDepthTex: (!clipOnly && postStack.enabled) ? postStack.lastDepthTexture : null,
             vx: clipOnly ? 0 : vx,
             vy: clipOnly ? 0 : vy,
             vw: clipOnly ? w : vw,
@@ -1388,14 +1615,39 @@
       return base;
     }
 
-    // Telemetry tracking
+    // Telemetry tracking (uncapped per-frame CPU render time + optional WebGL2 GPU timer query)
     let fpsFrames = 0;
     let fpsAccum = 0;
     let lastFps = 60;
     let lastFrameMs = 16.6;
     const telemetryEl = document.getElementById('telemetry');
 
+    function pollPendingGpuQuery() {
+      if (!gpuTimerExt || !pendingGpuQuery) return;
+      const available = gl.getQueryParameter(pendingGpuQuery, gl.QUERY_RESULT_AVAILABLE);
+      const disjoint = gl.getParameter(gpuTimerExt.GPU_DISJOINT_EXT);
+      if (available && !disjoint) {
+        const ns = gl.getQueryParameter(pendingGpuQuery, gl.QUERY_RESULT);
+        gpuFrameSamples.push(ns / 1e6);
+        if (gpuFrameSamples.length > 240) gpuFrameSamples.shift();
+        gl.deleteQuery(pendingGpuQuery);
+        pendingGpuQuery = null;
+      } else if (disjoint) {
+        gl.deleteQuery(pendingGpuQuery);
+        pendingGpuQuery = null;
+      }
+    }
+
     function renderFrame(realDt = 0.016) {
+      pollPendingGpuQuery();
+      const canQueryGpu = gpuTimerExt && !pendingGpuQuery;
+      let activeGpuQ = null;
+      if (canQueryGpu) {
+        activeGpuQ = gl.createQuery();
+        gl.beginQuery(gpuTimerExt.TIME_ELAPSED_EXT, activeGpuQ);
+      }
+
+      const cpuStart = nativeNow();
       const w = viewportWrap.clientWidth || window.innerWidth;
       const h = viewportWrap.clientHeight || window.innerHeight;
       octx.clearRect(0, 0, w, h);
@@ -1427,6 +1679,15 @@
         renderSinglePass(0, 0, w, h, activePreset, realDt, false);
       }
 
+      if (activeGpuQ) {
+        gl.endQuery(gpuTimerExt.TIME_ELAPSED_EXT);
+        pendingGpuQuery = activeGpuQ;
+      }
+
+      const cpuElapsed = nativeNow() - cpuStart;
+      cpuFrameSamples.push(cpuElapsed);
+      if (cpuFrameSamples.length > 240) cpuFrameSamples.shift();
+
       const totalCalls = renderer.info.render.calls;
       const totalTris = renderer.info.render.triangles;
       fpsFrames++;
@@ -1437,7 +1698,24 @@
         fpsFrames = 0;
         fpsAccum = 0;
         const mem = renderer.info.memory;
-        telemetryEl.textContent = `FPS ${lastFps} | ${lastFrameMs.toFixed(1)}ms | Scene ${lastSceneCalls}c/${lastSceneTris}t | Total ${totalCalls}c/${totalTris}t | Geo ${mem.geometries} | Tex ${mem.textures}`;
+        const cpuStats = computePercentiles(cpuFrameSamples);
+        const gpuStats = gpuFrameSamples.length ? computePercentiles(gpuFrameSamples) : null;
+        lastPerfReport = {
+          samples: cpuFrameSamples.length,
+          fps: lastFps,
+          framePacingMs: +lastFrameMs.toFixed(2),
+          cpuMs: cpuStats,
+          gpuMs: gpuStats,
+          sceneCalls: lastSceneCalls,
+          sceneTris: lastSceneTris,
+          totalCalls,
+          totalTris,
+          geometries: mem.geometries,
+          textures: mem.textures,
+          combatants: 2 + extraFighters.length
+        };
+        const gpuLabel = gpuStats ? ` | GPU p50=${gpuStats.p50.toFixed(2)} p95=${gpuStats.p95.toFixed(2)} p99=${gpuStats.p99.toFixed(2)}ms` : '';
+        telemetryEl.textContent = `FPS ${lastFps} | CPU p50=${cpuStats.p50.toFixed(2)} p95=${cpuStats.p95.toFixed(2)} p99=${cpuStats.p99.toFixed(2)}ms${gpuLabel} | Scene ${lastSceneCalls}c/${lastSceneTris}t | Total ${totalCalls}c/${totalTris}t | Geo ${mem.geometries} Tex ${mem.textures}`;
       }
       updateTimelineUI();
     }
@@ -1722,6 +2000,17 @@
     setViewMode('split');
     resize();
 
+    const qp = new URLSearchParams(location.search);
+    if (qp.get('view')) setViewMode(qp.get('view'));
+    if (qp.get('scenario')) setScenario(qp.get('scenario'), { autoPlay: qp.get('paused') !== '1' });
+    if (qp.get('cam')) activePreset.camera.distance = Number(qp.get('cam')) || activePreset.camera.distance;
+    if (qp.get('az')) activePreset.camera.azimuth = Number(qp.get('az'));
+    if (qp.get('compare')) setCharCompareMode(qp.get('compare'));
+    if (qp.get('fighters')) setCombatantCount(Number(qp.get('fighters')) || 2);
+    if (qp.get('t')) seek(Number(qp.get('t')) || 0);
+    if (qp.get('paused') === '1') setPaused(true);
+    inspectorUI.refresh();
+
     let acc = 0;
     let lastReal = Date.now();
     function loop() {
@@ -1753,6 +2042,9 @@
       setScenario,
       seek,
       setPaused,
+      setCharCompareMode,
+      setCombatantCount,
+      getPerfMetrics: () => ({ ...lastPerfReport }),
       setPresetById: (id) => {
         const p = presetStore.presets[id] || BUILTIN_PRESETS[id];
         if (!p) return false;
@@ -1764,6 +2056,7 @@
       },
       getActivePreset: () => clonePreset(activePreset),
       setCameraDist: (d) => { activePreset.camera.distance = d; inspectorUI.refresh(); },
+      setCameraAzimuth: (az) => { activePreset.camera.azimuth = az; inspectorUI.refresh(); },
       setProjection: (proj) => { activePreset.camera.projection = proj; inspectorUI.refresh(); },
       setSplitFrac: (f) => { labState.splitFrac = THREE.MathUtils.clamp(f, 0.05, 0.95); updateBadges(); },
       toggleSpriteEval: (on) => {
@@ -1775,12 +2068,15 @@
       replay: () => setScenario(labState.scenarioId, { autoPlay: true }),
       getState: () => ({
         viewMode: labState.viewMode,
+        charCompareMode,
+        combatants: 2 + extraFighters.length,
         presetId: activePreset.id,
         mapId: currentMapId,
         scenarioId: labState.scenarioId,
         simTime: labState.simTime,
         paused: labState.paused,
         camDist: activePreset.camera.distance,
+        camAzimuth: activePreset.camera.azimuth,
         projection: activePreset.camera.projection,
         knightClip: knightView?.currentName,
         ninjaClip: ninjaView?.currentName,

@@ -48,22 +48,34 @@ export function applyTextureFiltering(tex, mode = 'linear_mip') {
   }
 }
 
-export const PAINTERLY_TEXTURE_OVERRIDES = Object.freeze({
-  KnightBodyToSMat: '/assets/painterly/characters/knight/knight_body_painterly.png',
-  KnightHelmetToSMat: '/assets/painterly/characters/knight/knight_helmet_painterly.png',
-  KnightShieldToSMat: '/assets/painterly/characters/knight/knight_shield_painterly.png',
-  KnightSwordToSMat: '/assets/painterly/characters/knight/knight_sword_painterly.png'
+export const PAINTERLY_TEXTURE_VARIANTS = Object.freeze({
+  phase3: Object.freeze({
+    KnightBodyToSMat: '/assets/painterly/characters/knight/knight_body_painterly.png',
+    KnightHelmetToSMat: '/assets/painterly/characters/knight/knight_helmet_painterly.png',
+    KnightShieldToSMat: '/assets/painterly/characters/knight/knight_shield_painterly.png',
+    KnightSwordToSMat: '/assets/painterly/characters/knight/knight_sword_painterly.png'
+  }),
+  phase2: Object.freeze({
+    KnightBodyToSMat: '/assets/painterly/characters/knight/phase2/knight_body_painterly.png',
+    KnightHelmetToSMat: '/assets/painterly/characters/knight/phase2/knight_helmet_painterly.png',
+    KnightShieldToSMat: '/assets/painterly/characters/knight/phase2/knight_shield_painterly.png',
+    KnightSwordToSMat: '/assets/painterly/characters/knight/phase2/knight_sword_painterly.png'
+  })
 });
+
+export const PAINTERLY_TEXTURE_OVERRIDES = PAINTERLY_TEXTURE_VARIANTS.phase3;
 
 const overrideImageCache = new Map();
 
-function applyTextureOverrideForMaterial(mat, sourceMat) {
+function applyTextureOverrideForMaterial(mat, sourceMat, variant = 'phase3') {
   const matName = sourceMat?.name || '';
-  const url = PAINTERLY_TEXTURE_OVERRIDES[matName];
+  const variantMap = PAINTERLY_TEXTURE_VARIANTS[variant] || PAINTERLY_TEXTURE_VARIANTS.phase3;
+  const url = variantMap[matName];
   if (!url || typeof document === 'undefined' || typeof Image === 'undefined') return;
 
   const installFromImage = (img) => {
     if (mat.userData.disposed) return;
+    if ((mat.userData.texVariant || 'phase3') !== variant) return;
     const srcMap = sourceMat?.map || null;
     const tex = new THREE.Texture(img);
     tex.flipY = srcMap ? srcMap.flipY : false;
@@ -79,6 +91,7 @@ function applyTextureOverrideForMaterial(mat, sourceMat) {
     mat.needsUpdate = true;
   };
 
+  mat.userData.texVariant = variant;
   let entry = overrideImageCache.get(url);
   if (!entry) {
     const img = new Image();
@@ -346,14 +359,16 @@ export function createPainterlyMaterial(sourceMat, role = 'generic', sharedUnifo
           '#include <lights_physical_fragment>',
           /* glsl */`
           #include <lights_physical_fragment>
-          material.specularColor *= pFinalSpec * 2.1;
+          float isMatteSurface = max(isCoolCloth, max(isWarmPeach, isDarkLeather));
+          material.specularColor *= mix(pFinalSpec * 1.45, pFinalSpec * 0.28, isMatteSurface);
+          material.specularF90 = mix(0.65, 0.22, isMatteSurface);
           `
         )
         .replace(
           '#include <lights_fragment_end>',
           /* glsl */`
           #include <lights_fragment_end>
-          // Soft painterly diffuse shaping + warm-key / cool-shadow split
+          // Illustration-oriented soft diffuse shaping + cool periwinkle shadow wash
           float pDirLuma = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
           float pBaseLumL = max(dot(material.diffuseColor, vec3(0.299, 0.587, 0.114)), 0.02);
           float pDirectTerm = clamp(pDirLuma / pBaseLumL, 0.0, 1.8);
@@ -367,29 +382,31 @@ export function createPainterlyMaterial(sourceMat, role = 'generic', sharedUnifo
             reflectedLight.directDiffuse *= mix(1.0, rampMix / safeDenom, uSoftShading * 0.65);
           }
 
-          // Warm lit highlights, cool ambient shadow lift (prevents muddy grays)
-          reflectedLight.directDiffuse *= mix(vec3(1.0), uHighlightTint, uSoftShading * 0.65) * uDiffuseResponse;
-          float pShadowMask = 1.0 - smoothstep(0.04, mix(0.32, 0.75, uShadowSoftness), pDirectTerm);
-          reflectedLight.indirectDiffuse *= mix(vec3(1.0), uShadowTint * 1.32, pShadowMask * uSoftShading * 0.78);
-          // Subtle soft-shading wrap fill so deep crevices stay luminous and painterly
-          reflectedLight.indirectDiffuse += material.diffuseColor * uShadowTint * (uSoftShading * 0.16 * pShadowMask);
+          // Soft wrap term lifts spherical 3D terminators into flat storybook chiaroscuro
+          float pWrapLift = smoothstep(0.55, 0.0, pDirectTerm) * uSoftShading;
+          reflectedLight.indirectDiffuse += material.diffuseColor * uShadowTint * (0.28 * pWrapLift);
 
-          // Painted Ambient Occlusion (normal hemisphere + lower-body grounding + crevice hint)
+          // Warm lit highlights, cool lavender-periwinkle ambient shadow harmony
+          reflectedLight.directDiffuse *= mix(vec3(1.0), uHighlightTint, uSoftShading * 0.58) * uDiffuseResponse;
+          float pShadowMask = 1.0 - smoothstep(0.05, mix(0.36, 0.78, uShadowSoftness), pDirectTerm);
+          reflectedLight.indirectDiffuse *= mix(vec3(1.0), uShadowTint * 1.38, pShadowMask * uSoftShading * 0.72);
+
+          // Gentle Painted Ambient Occlusion (textures already bake 3D crevice AO cleanly)
           float pEffAo = mix(uGlobalPaintedAo, uMatPaintedAo, uMatHasOverride);
-          float pNormalAo = mix(0.68, 1.0, smoothstep(-0.75, 0.55, normalize(vObjNormal).y));
-          float pHeightAo = mix(0.84, 1.0, smoothstep(-0.05, 0.65, vObjPos.y));
-          float pTotalAo = mix(1.0, pNormalAo * pHeightAo, clamp(uAoIntensity * (0.5 + pEffAo), 0.0, 1.0));
+          float pNormalAo = mix(0.74, 1.0, smoothstep(-0.75, 0.55, normalize(vObjNormal).y));
+          float pHeightAo = mix(0.86, 1.0, smoothstep(-0.05, 0.65, vObjPos.y));
+          float pTotalAo = mix(1.0, pNormalAo * pHeightAo, clamp(uAoIntensity * (0.45 + pEffAo), 0.0, 1.0));
           reflectedLight.indirectDiffuse *= pTotalAo;
-          reflectedLight.directDiffuse *= mix(1.0, pTotalAo, 0.35);
+          reflectedLight.directDiffuse *= mix(1.0, pTotalAo, 0.28);
 
-          // Subtle directional-weighted rim light for gameplay-scale silhouette clarity
+          // Crisp illustrated edge rim on upper body/shoulders for gameplay clarity
           float pNdv = clamp(abs(dot(normalize(geometryNormal), normalize(geometryViewDir))), 0.0, 1.0);
-          float pRim = pow(1.0 - pNdv, max(1.0, uRimPower));
-          float pTopMask = smoothstep(-0.35, 0.45, normalize(geometryNormal).y);
-          reflectedLight.indirectDiffuse += uRimColor * (pRim * uRimIntensity * mix(0.45, 1.0, pTopMask));
+          float pRim = smoothstep(0.52, 0.92, pow(1.0 - pNdv, max(1.0, uRimPower)));
+          float pTopMask = smoothstep(-0.25, 0.50, normalize(geometryNormal).y);
+          reflectedLight.indirectDiffuse += uRimColor * (pRim * uRimIntensity * mix(0.35, 0.95, pTopMask));
 
           // Delicate warm-sepia inner contour at extreme grazing silhouette only
-          float pInnerInk = smoothstep(0.80, 0.96, 1.0 - pNdv) * uOutlineOpacity * 0.35;
+          float pInnerInk = smoothstep(0.78, 0.95, 1.0 - pNdv) * uOutlineOpacity * 0.42;
           reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, reflectedLight.directDiffuse * uOutlineColor, pInnerInk);
           reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, reflectedLight.indirectDiffuse * uOutlineColor, pInnerInk);
           `
@@ -552,6 +569,12 @@ export function attachPainterlyController(targetViewOrRoot, opts = {}) {
     }
   }
 
+  function setTextureVariant(variant = 'phase3') {
+    for (const entry of namedMaterials.values()) {
+      applyTextureOverrideForMaterial(entry.painterMat, entry.origMat, variant);
+    }
+  }
+
   function listMaterials() {
     return Array.from(namedMaterials.values()).map((e) => ({
       name: e.label,
@@ -587,13 +610,15 @@ export function attachPainterlyController(targetViewOrRoot, opts = {}) {
     sharedUniforms,
     listMaterials,
     applyPreset,
+    setTextureVariant,
     dispose
   };
 }
 
 /**
  * Multi-character warm-sepia silhouette contour pass against scene depth.
- * Zero-cost no-op when outlineWidth <= 0.01 or shader mode is 'original'.
+ * Disables shadow-map auto-updates during mask generation and reuses the main
+ * scene depth texture when available to avoid re-drawing the stage geometry.
  */
 export class PainterlyOutlinePass {
   constructor() {
@@ -611,6 +636,27 @@ export class PainterlyOutlinePass {
       color: 0xffffff,
       side: THREE.DoubleSide
     });
+    this.depthTestUniforms = {
+      tSceneDepth: { value: null },
+      uMaskSize: { value: new THREE.Vector2(1, 1) }
+    };
+    this.maskDepthTestMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide
+    });
+    this.maskDepthTestMat.customProgramCacheKey = () => 'painterly-outline-depth-test-v1';
+    this.maskDepthTestMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.depthTestUniforms);
+      shader.fragmentShader =
+        `uniform sampler2D tSceneDepth;\nuniform vec2 uMaskSize;\n` +
+        shader.fragmentShader.replace(
+          'void main() {',
+          `void main() {
+           vec2 sUv = clamp(gl_FragCoord.xy / max(uMaskSize, vec2(1.0)), 0.0, 1.0);
+           float sceneD = texture2D(tSceneDepth, sUv).r;
+           if (gl_FragCoord.z > sceneD + 0.0012) discard;`
+        );
+    };
     this.outlineMat = new THREE.ShaderMaterial({
       transparent: true,
       depthTest: false,
@@ -670,7 +716,7 @@ export class PainterlyOutlinePass {
     }
   }
 
-  render(renderer, scene, camera, { stageGroup, targets = [], hiddenDuringMask = [], vx, vy, vw, vh, dpr, shader }) {
+  render(renderer, scene, camera, { stageGroup, targets = [], hiddenDuringMask = [], sceneDepthTex = null, vx, vy, vw, vh, dpr, shader }) {
     if (!shader || shader.mode === 'original') return;
     const widthPx = shader.outlineWidth ?? 0;
     const alpha = shader.outlineOpacity ?? 0;
@@ -686,41 +732,61 @@ export class PainterlyOutlinePass {
     const prevAutoClear = renderer.autoClear;
     const prevScissorTest = renderer.getScissorTest();
     const prevTarget = renderer.getRenderTarget();
+    const prevShadowAuto = renderer.shadowMap.autoUpdate;
     const prevStageVis = stageGroup ? stageGroup.visible : true;
     const prevTargetVis = targets.map((t) => (t ? t.visible : false));
     const prevHiddenVis = hiddenDuringMask.map((o) => (o ? o.visible : false));
 
-    scene.background = null;
-    scene.fog = null;
+    try {
+      // Never re-render directional shadow maps during outline mask passes
+      renderer.shadowMap.autoUpdate = false;
+      scene.background = null;
+      scene.fog = null;
 
-    renderer.setRenderTarget(this.maskRT);
-    renderer.setScissorTest(false);
-    renderer.setClearColor(0x000000, 0);
-    renderer.clear(true, true, false);
-    renderer.autoClear = false;
+      renderer.setRenderTarget(this.maskRT);
+      renderer.setViewport(0, 0, rtW, rtH);
+      renderer.setScissorTest(false);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, true, false);
+      renderer.autoClear = false;
 
-    for (const o of hiddenDuringMask) if (o) o.visible = false;
-    for (const t of targets) if (t) t.visible = false;
-    if (stageGroup) stageGroup.visible = true;
-    scene.overrideMaterial = this.depthOnlyMat;
-    renderer.render(scene, camera);
+      for (const o of hiddenDuringMask) if (o) o.visible = false;
 
-    if (stageGroup) stageGroup.visible = false;
-    for (let i = 0; i < targets.length; i++) {
-      if (targets[i]) targets[i].visible = prevTargetVis[i];
-    }
-    scene.overrideMaterial = this.maskWhiteMat;
-    renderer.render(scene, camera);
+      if (sceneDepthTex && vx === 0 && vy === 0) {
+        // Reuse main scene depth buffer instead of re-rendering the entire stage geometry
+        this.depthTestUniforms.tSceneDepth.value = sceneDepthTex;
+        this.depthTestUniforms.uMaskSize.value.set(rtW, rtH);
+        if (stageGroup) stageGroup.visible = false;
+        for (let i = 0; i < targets.length; i++) {
+          if (targets[i]) targets[i].visible = prevTargetVis[i];
+        }
+        scene.overrideMaterial = this.maskDepthTestMat;
+        renderer.render(scene, camera);
+      } else {
+        for (const t of targets) if (t) t.visible = false;
+        if (stageGroup) stageGroup.visible = true;
+        scene.overrideMaterial = this.depthOnlyMat;
+        renderer.render(scene, camera);
 
-    scene.overrideMaterial = prevOverride;
-    scene.background = prevBg;
-    scene.fog = prevFog;
-    if (stageGroup) stageGroup.visible = prevStageVis;
-    for (let i = 0; i < targets.length; i++) {
-      if (targets[i]) targets[i].visible = prevTargetVis[i];
-    }
-    for (let i = 0; i < hiddenDuringMask.length; i++) {
-      if (hiddenDuringMask[i]) hiddenDuringMask[i].visible = prevHiddenVis[i];
+        if (stageGroup) stageGroup.visible = false;
+        for (let i = 0; i < targets.length; i++) {
+          if (targets[i]) targets[i].visible = prevTargetVis[i];
+        }
+        scene.overrideMaterial = this.maskWhiteMat;
+        renderer.render(scene, camera);
+      }
+    } finally {
+      scene.overrideMaterial = prevOverride;
+      scene.background = prevBg;
+      scene.fog = prevFog;
+      if (stageGroup) stageGroup.visible = prevStageVis;
+      for (let i = 0; i < targets.length; i++) {
+        if (targets[i]) targets[i].visible = prevTargetVis[i];
+      }
+      for (let i = 0; i < hiddenDuringMask.length; i++) {
+        if (hiddenDuringMask[i]) hiddenDuringMask[i].visible = prevHiddenVis[i];
+      }
+      renderer.shadowMap.autoUpdate = prevShadowAuto;
     }
 
     renderer.setRenderTarget(prevTarget);
@@ -741,6 +807,7 @@ export class PainterlyOutlinePass {
     this.maskRT.dispose();
     this.depthOnlyMat.dispose();
     this.maskWhiteMat.dispose();
+    this.maskDepthTestMat.dispose();
     this.outlineMat.dispose();
     this.quadGeo.dispose();
   }

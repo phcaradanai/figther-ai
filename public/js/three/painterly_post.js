@@ -301,12 +301,14 @@ export class PainterlyPostStack {
     this.renderPass = new RenderPass(scene, camera);
     this.lastSceneCalls = 0;
     this.lastSceneTris = 0;
+    this.lastDepthTexture = null;
     const origRenderPass = this.renderPass.render.bind(this.renderPass);
     this.renderPass.render = (r, writeBuf, readBuf, dt, maskActive) => {
       origRenderPass(r, writeBuf, readBuf, dt, maskActive);
       this.lastSceneCalls = r.info.render.calls;
       this.lastSceneTris = r.info.render.triangles;
-      this.depthAoPass.uniforms.tDepth.value = readBuf?.depthTexture || null;
+      this.lastDepthTexture = readBuf?.depthTexture || null;
+      this.depthAoPass.uniforms.tDepth.value = this.lastDepthTexture;
       this.depthAoPass.uniforms.uCameraNear.value = this.camera?.near ?? 0.5;
       this.depthAoPass.uniforms.uCameraFar.value = this.camera?.far ?? 180.0;
       this.depthAoPass.uniforms.uIsOrtho.value = this.camera?.isOrthographicCamera ? 1.0 : 0.0;

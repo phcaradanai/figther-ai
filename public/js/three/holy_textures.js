@@ -197,15 +197,15 @@ function makeGlow(size = 256) {
   return toTexture(c);
 }
 
-// Sparkle flare: long thin cross rays + short diagonals + hot core
+// Sparkle flare: crisp stylized calligraphic cross rays + sharp core (no cloudy washout)
 function makeFlare(size = 512) {
   const c = canvas(size);
   const g = c.getContext('2d');
   const h = size / 2;
-  const core = g.createRadialGradient(h, h, 0, h, h, h * 0.4);
+  const core = g.createRadialGradient(h, h, 0, h, h, h * 0.24);
   core.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  core.addColorStop(0.25, 'rgba(255, 255, 255, 0.5)');
-  core.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  core.addColorStop(0.45, 'rgba(255, 250, 232, 0.72)');
+  core.addColorStop(1, 'rgba(255, 244, 210, 0)');
   g.fillStyle = core;
   g.fillRect(0, 0, size, size);
   const ray = (angle, len, width) => {
@@ -224,10 +224,10 @@ function makeFlare(size = 512) {
     g.fill();
     g.restore();
   };
-  ray(0, h * 0.98, size * 0.022);
-  ray(Math.PI / 2, h * 0.98, size * 0.022);
-  ray(Math.PI / 4, h * 0.45, size * 0.012);
-  ray(-Math.PI / 4, h * 0.45, size * 0.012);
+  ray(0, h * 0.96, size * 0.018);
+  ray(Math.PI / 2, h * 0.96, size * 0.018);
+  ray(Math.PI / 4, h * 0.52, size * 0.011);
+  ray(-Math.PI / 4, h * 0.52, size * 0.011);
   return toTexture(c);
 }
 
@@ -259,17 +259,17 @@ function makeLightShaft(w = 128, h = 512) {
   return toTexture(c, true);
 }
 
-// Sword-wave crescent: convex edge faces +X (travel direction), hot outer rim,
-// body fading toward the inner edge, fine arc streaks, tapered tips
+// Sword-wave crescent: convex edge faces +X (travel direction), crisp calligraphic rim,
+// striated gouache brush taper, feathered tips without obstructing ground mud
 function makeCrescent(size = 512) {
   const c = canvas(size);
   const g = c.getContext('2d');
   const img = g.createImageData(size, size);
-  const rand = rng(5);
-  const streakR = Array.from({ length: 14 }, () => ({ r: 0.6 + rand() * 0.36, a: 0.2 + rand() * 0.5, w: 0.004 + rand() * 0.008 }));
+  const rand = rng(9);
+  const streakR = Array.from({ length: 18 }, () => ({ r: 0.56 + rand() * 0.40, a: 0.25 + rand() * 0.55, w: 0.003 + rand() * 0.006 }));
   const rOut = size * 0.5;
   const cx = size * 0.98 - rOut, cy = size * 0.5;
-  const span = 1.3; // half angle (rad)
+  const span = 1.3;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const dx = x - cx, dy = y - cy;
@@ -277,17 +277,17 @@ function makeCrescent(size = 512) {
       const th = Math.atan2(dy, dx);
       const at = Math.abs(th) / span;
       if (at >= 1 || r > 1.02) continue;
-      const thick = 0.42 * Math.pow(Math.cos(at * Math.PI / 2), 0.9);
+      const thick = 0.40 * Math.pow(Math.cos(at * Math.PI / 2), 0.9);
       const inner = 1 - thick;
       if (r < inner - 0.05) continue;
-      const k = (r - inner) / Math.max(0.001, thick); // 0 inner .. 1 outer
-      let a = 0.12 + 0.88 * Math.pow(Math.max(0, Math.min(1, k)), 0.85);
-      if (k < 0.12) a *= Math.max(0, k / 0.12);
-      const rim = Math.exp(-Math.pow((r - 0.985) / 0.018, 2));
-      a = Math.max(a * 0.85, rim);
+      const k = (r - inner) / Math.max(0.001, thick);
+      let a = 0.08 + 0.86 * Math.pow(Math.max(0, Math.min(1, k)), 0.92);
+      if (k < 0.14) a *= Math.max(0, k / 0.14);
+      const rim = Math.exp(-Math.pow((r - 0.982) / 0.015, 2));
+      a = Math.max(a * 0.80, rim);
       let st = 0;
       for (const s of streakR) st += s.a * Math.exp(-Math.pow((r - s.r) / s.w, 2));
-      a = a * (0.78 + 0.4 * Math.min(1, st)) * (1 - Math.pow(at, 4));
+      a = a * (0.72 + 0.45 * Math.min(1, st)) * (1 - Math.pow(at, 3.6));
       if (r > 1) a *= 1 - (r - 1) / 0.02;
       const i = (y * size + x) * 4;
       img.data[i] = 255;

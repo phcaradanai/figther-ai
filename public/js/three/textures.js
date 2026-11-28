@@ -28,55 +28,68 @@ function rng(seed) {
   };
 }
 
-// 2x2 particle atlas: 0 glow dot, 1 dust puff, 2 petal, 3 four-point sparkle
+// 2x2 particle atlas: 0 illustrated core glow, 1 gouache dust puff, 2 painted leaf petal, 3 calligraphic spark
 export function makeParticleAtlas() {
   const S = 128;
   const c = makeCanvas(S * 2, S * 2);
   const g = c.getContext('2d');
 
-  // 0: soft glow dot
+  // 0: clean painterly orb glow (tight hot center, quick soft edge)
   let grd = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.25, 'rgba(255,255,255,0.85)');
-  grd.addColorStop(0.6, 'rgba(255,255,255,0.25)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  grd.addColorStop(0.28, 'rgba(255,250,238,0.86)');
+  grd.addColorStop(0.58, 'rgba(255,242,210,0.22)');
+  grd.addColorStop(1, 'rgba(255,240,200,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, S, S);
 
-  // 1: watercolor dust puff (overlapping soft blobs)
-  const r = rng(7);
-  for (let i = 0; i < 9; i++) {
-    const bx = S + S / 2 + (r() - 0.5) * S * 0.38;
-    const by = S / 2 + (r() - 0.5) * S * 0.38;
-    const br = S * (0.16 + r() * 0.16);
-    grd = g.createRadialGradient(bx, by, 0, bx, by, br);
-    grd.addColorStop(0, 'rgba(255,255,255,0.55)');
-    grd.addColorStop(1, 'rgba(255,255,255,0)');
+  // 1: gouache storybook dust puff (lit upper puff + subtle warm-sepia lower crease)
+  const r = rng(11);
+  g.save();
+  g.translate(S, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + r() * 0.4;
+    const rad = S * (0.14 + r() * 0.14);
+    const bx = S / 2 + Math.cos(a) * S * 0.15;
+    const by = S / 2 + Math.sin(a) * S * 0.12;
+    grd = g.createRadialGradient(bx, by - rad * 0.25, rad * 0.1, bx, by, rad * 1.15);
+    grd.addColorStop(0, 'rgba(255,252,244,0.88)');
+    grd.addColorStop(0.68, 'rgba(232,222,208,0.62)');
+    grd.addColorStop(1, 'rgba(210,198,185,0)');
     g.fillStyle = grd;
     g.beginPath();
-    g.arc(bx, by, br, 0, Math.PI * 2);
+    g.arc(bx, by, rad * 1.15, 0, Math.PI * 2);
     g.fill();
   }
-
-  // 2: petal / leaf
-  g.save();
-  g.translate(S / 2, S + S / 2);
-  g.rotate(0.6);
-  grd = g.createLinearGradient(0, -S * 0.32, 0, S * 0.32);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(1, 'rgba(255,255,255,0.75)');
-  g.fillStyle = grd;
-  g.beginPath();
-  g.ellipse(0, 0, S * 0.16, S * 0.32, 0, 0, Math.PI * 2);
-  g.fill();
   g.restore();
 
-  // 3: four-point sparkle star
+  // 2: painted leaf petal with tapered point & delicate midrib
+  g.save();
+  g.translate(S / 2, S + S / 2);
+  g.rotate(0.55);
+  grd = g.createLinearGradient(-S * 0.18, -S * 0.34, S * 0.18, S * 0.34);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(1, 'rgba(232,240,224,0.84)');
+  g.fillStyle = grd;
+  g.beginPath();
+  g.moveTo(0, -S * 0.36);
+  g.quadraticCurveTo(S * 0.22, -S * 0.05, 0, S * 0.36);
+  g.quadraticCurveTo(-S * 0.22, -S * 0.05, 0, -S * 0.36);
+  g.fill();
+  g.strokeStyle = 'rgba(180,190,170,0.65)';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(0, -S * 0.28);
+  g.lineTo(0, S * 0.28);
+  g.stroke();
+  g.restore();
+
+  // 3: crisp calligraphic diamond spark
   g.save();
   g.translate(S + S / 2, S + S / 2);
-  grd = g.createRadialGradient(0, 0, 0, 0, 0, S * 0.5);
+  grd = g.createRadialGradient(0, 0, 0, 0, 0, S * 0.42);
   grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.2, 'rgba(255,255,255,0.6)');
+  grd.addColorStop(0.28, 'rgba(255,255,255,0.48)');
   grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd;
   for (let k = 0; k < 2; k++) {
@@ -84,16 +97,44 @@ export function makeParticleAtlas() {
     g.rotate(k * Math.PI / 2);
     g.beginPath();
     g.moveTo(0, -S * 0.48);
-    g.quadraticCurveTo(S * 0.05, 0, 0, S * 0.48);
-    g.quadraticCurveTo(-S * 0.05, 0, 0, -S * 0.48);
+    g.quadraticCurveTo(S * 0.065, 0, 0, S * 0.48);
+    g.quadraticCurveTo(-S * 0.065, 0, 0, -S * 0.48);
     g.fill();
     g.restore();
   }
   g.beginPath();
-  g.arc(0, 0, S * 0.12, 0, Math.PI * 2);
+  g.arc(0, 0, S * 0.11, 0, Math.PI * 2);
   g.fill();
   g.restore();
 
+  return toTexture(c);
+}
+
+// Calligraphic gouache brush sweep for weapon SwordTrail (u = age tail->head, v = inner->outer edge)
+export function makePainterlyTrailTexture() {
+  const W = 256, H = 64;
+  const c = makeCanvas(W, H);
+  const g = c.getContext('2d');
+  const img = g.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    const v = y / (H - 1);
+    const outerEdge = Math.exp(-Math.pow((v - 0.90) / 0.065, 2));
+    const brushBands = 0.72 + 0.28 * Math.sin(v * Math.PI * 7.0) * (1.0 - v * 0.35);
+    const across = Math.max(Math.pow(v, 1.35) * brushBands, outerEdge);
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1);
+      // Feathered dry-brush streaks along trailing tail + crisp leading head taper
+      const dryNoise = 0.75 + 0.25 * Math.sin(u * 26.0 + v * 19.0);
+      const along = Math.pow(u, 0.95) * (0.4 + 0.6 * dryNoise) * Math.min(1.0, (1.0 - u) * 18.0 + 0.15);
+      const a = Math.max(0, Math.min(1, across * along * (v > 0.96 ? (1.0 - v) / 0.04 : 1.0)));
+      const i = (y * W + x) * 4;
+      img.data[i] = 255;
+      img.data[i + 1] = 255;
+      img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
   return toTexture(c);
 }
 
