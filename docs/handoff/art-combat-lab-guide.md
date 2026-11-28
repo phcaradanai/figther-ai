@@ -1,6 +1,8 @@
-# คู่มือ Art & Combat Lab (`/dev/art-combat-lab.html`)
+# คู่มือ Art & Combat Lab 2.0 (`/dev/art-combat-lab.html`)
 
-หน้า Lab สำหรับเทียบความกลมกลืนของสีตัวละคร สนาม แสง เงาใต้เท้า และเอฟเฟกต์ต่อสู้แบบ **A / B / C** บนเฟรมเดียวกันที่ระยะกล้องเล่นจริง (`camDist = 41`)
+หน้า Lab สำหรับปรับแต่ง ตรวจเทียบ และส่งต่อค่า **Painterly Art Pipeline** (วัสดุ เชดเดอร์ แสง กล้อง สิ่งแวดล้อม และ Post-FX) ร่วมกับเกมจริงแบบ **Before | After** บนฉาก `Golden Glade` และ `Sky Temple`
+
+> ดูเอกสารทิศทางศิลปะและประวัติการทดลองฉบับเต็มได้ที่ [painterly-art-direction.md](painterly-art-direction.md) และ [painterly-art-history.md](painterly-art-history.md)
 
 ## 1. วิธีเปิดใช้งาน
 1. รันเซิร์ฟเวอร์เกมเดิมจากรากโปรเจกต์:
@@ -8,61 +10,30 @@
    npm start
    ```
 2. เปิด Chrome ไปที่:
-   - `http://localhost:3000/dev/art-combat-lab.html`
+   - `http://localhost:3000/dev/art-combat-lab.html` (หรือพอร์ตที่ตั้งไว้เช่น `:3010`)
 
-## 2. การควบคุมและคีย์ลัด
-- **สลับมุมมอง Preset**:
-  - `4` — เทียบ 3 ช่องพร้อมกัน `A | B | C` (ค่าเริ่มต้น)
-  - `1` — `A · เกมปัจจุบัน (Baseline)`
-  - `2` — `B · เฉพาะ Knight ลดโทน 3D (Proof)`
-  - `3` — `C · จูนสนาม แสง เงา และ FX (C-r1)`
-- **เลือกฉากทดสอบ**: ปุ่ม `โดน · Hit`, `บล็อก · Block`, `พลาด · Miss`, และ `ฟันสวน · attack2` (`attack2_hit`) สำหรับเทียบท่า `attack2` ระหว่าง Baseline (`A/B`) กับ `attack2_ik_r2` (`C`)
-- **ตัวเลือกเทียบท่า Rig (`#rigPoseSel`)**: สลับได้ระหว่าง `C ใช้ attack2_ik_r2 · A/B เดิม` (ค่าเริ่มต้น), `ทั้ง 3 ช่องใช้ท่าเดิม`, และ `ทั้ง 3 ช่องใช้ attack2_ik_r2`
-- **เล่นซ้ำ / หยุด / เลื่อนเฟรม**:
-  - `R` — เล่นซ้ำตั้งแต่ `0.00s`
-  - `P` หรือ `Space` — หยุดภาพ / เล่นต่อ
-  - `,` / `.` — ถอย / เดินทีละ 1 เฟรม (`1/60s`)
-  - ปุ่ม `ท่ายืน (0.15s)`, `เฟรมสัมผัส (0.44s)` (อัปเดตอัตโนมัติเป็น `0.40s` ในฉาก `attack2_hit`), และ `คืนท่า (0.67s)` — กระโดดไปเฟรมมาตรฐานทันที
-  - แถบเลื่อนเวลา (scrubber) — ลากดูได้ทุกเฟรมในช่วง `0.00s – 1.25s`
-- **กล้อง**: เปลี่ยนระหว่าง `ระยะเกมจริง (41)` กับ `ระยะกลาง (24)` (มุมก้ม `0.62 rad`, `FOV = 22` เท่ากับเกมจริง)
-- **ค่า Preset**: กดปุ่ม `ค่า Preset` เพื่อดู JSON ของ A, B หรือ C แบบละเอียด
+## 2. โหมดเทียบภาพและคีย์ลัด (Comparison Workspace)
+- `1` — **Split**: ตัวแบ่งเทียบ Before (Original) | After (Active Preset) แบบลากปรับตำแหน่งได้
+- `2` — **Side-by-Side**: เทียบ 2 ช่องคู่กัน (ซิงค์กล้อง แอนิเมชัน และท่าทาง)
+- `3` — **Single**: แสดงเฉพาะ Preset ปัจจุบันเต็มจอ
+- `4` — **Original**: แสดงผล Original Baseline เต็มจอ
+- `5` — **A | B | C**: โหมดเทียบ 3 ช่องเดิมเพื่อความเข้ากันได้ย้อนหลัง
+- `[` — เปิด/ซ่อนแผง Inspector ด้านขวา
+- `Ctrl+Z` / `Ctrl+Y` — Undo / Redo การปรับแต่ง
+- `R` — เล่นซ้ำ, `P` / `Space` — หยุด/เล่นต่อ, `,` / `.` — ถอย/เดินทีละ 1 เฟรม
+- **ลากเมาส์** บน Viewport เพื่อหมุนมุมกล้อง (Orbit) และ **Scroll** เพื่อซูม, **Capture PNG** เพื่อบันทึกภาพความละเอียดเต็ม
 
-## 3. สิ่งที่ใช้ของเกมจริง vs สิ่งที่จำลองใน Lab
-- **ใช้ของเกมจริง**:
-  - โมเดลและแอนิเมชัน `ChibiView` ของ **Knight** (`attack1`, และ `attack2` ที่แก้ทับด้วย [motion_rig_ik.js](../../public/dev/motion_rig_ik.js) + preset `attack2_ik_r2` จาก [motion_rig_presets.js](../../public/dev/motion_rig_presets.js)) และ **Ninja** (`idle` / `hurt` / `guard` / `guardHit`) จาก [chibi.js](../../public/js/three/chibi.js)
-  - ฉาก `sky_temple` จาก [stage.js](../../public/js/three/stage.js)
-  - ระบบเอฟเฟกต์จริง `FxSystem`, `KnightThreeVFX`, `KnightHolyVFX` และ `SwordTrail` จาก [fx.js](../../public/js/three/fx.js) และ [knight_holy_vfx.js](../../public/js/three/knight_holy_vfx.js)
-  - กติกา damage (`11`), range (`2.3u`), block chip (`2`), knockback (`3.5 * 0.85`), lunge (`2.4`) และ hit-stop จาก [shared_data.js](../../public/js/shared_data.js) และ [server.js](../../server.js)
-- **เหตุการณ์จำลองใน Lab** (แสดงป้ายเตือนบนแถบด้านบนชัดเจน):
-  - ไทม์ไลน์ 60Hz แบบ deterministic (`performance.now` และ RNG แบบมี seed ในหน้า Lab เท่านั้น) จำลองจังหวะกดฟัน `0.30s` และผลโดน/บล็อก/พลาดที่ contact frame `0.42s` เพื่อให้เล่นซ้ำและเทียบ A/B/C บนเฟรมเดียวกันได้ตรงกันทุกครั้ง
+## 3. แผงควบคุม Real-time (6 แท็บ) & Preset Management
+- **Material**: ปรับแยกทุกพื้นผิว (Global หรือแยก Mesh เกราะ/ดาบ/โล่/ผ้าคลุม/ผิว), Tint, Texture Intensity, Roughness, Metallic, Specular, Painted AO, Filtering, Shadow Lift, Surface Separation
+- **Shader**: สลับ Painterly / Original fallback, Soft Shading, Diffuse Response, Shadow Softness, Shadow/Highlight Tint, AO, Rim Light, Brush Grain, Color Variation, Outline, Ramp
+- **Light**: Time-of-Day presets, Sun Azimuth/Elevation/Color/Intensity, Ambient, Hemisphere, Ground Bounce, Contact Shadow, Shadow Softness, Env IBL
+- **Camera**: สลับ Perspective / Orthographic, Elevation, Azimuth, Distance, FOV, Ortho Zoom, Framing Y, Follow Smoothing
+- **Env**: สลับฉาก (`Golden Glade`, `Sky Temple`, `Mossgate Ruins`), Ground/Prop Tint, Grass Colors & Density, Prop Visibility, Fog, Atmospheric Depth, Wind, Ambient Particles
+- **Post**: Exposure, Contrast, Saturation, Temperature, Tint, Screen-Space AO, Bloom, Vignette, FXAA, Color Grading Lift/Gain และตัวเลือกทดลอง **3D vs Baked 2D Sprite Benchmark**
+- **Apply to Game**: บันทึกลง `localStorage` และส่งค่าไปยัง `/api/painterly-presets` ([painterly_presets.json](../../public/assets/presets/painterly_presets.json)) เพื่อใช้ในเกมจริง (`/?renderer=3d`) ทันที
 
-## 4. วิธีเพิ่ม Preset ใหม่ (เก็บ A ไว้เป็น Baseline เสมอ)
-1. เปิด [art_combat_presets.js](../../public/dev/art_combat_presets.js)
-2. **ห้ามแก้หรือลบ `PRESETS.A`** เพื่อรักษา baseline ของเกมปัจจุบัน
-3. หากต้องการทดลองรอบใหม่ เช่น `C-r2`:
-   - อัปเดตค่า `PRESET_REVISION` หรือเพิ่มคีย์ใหม่ใน `PRESETS` (เช่น `C2` หรืออัปเดต `C` พร้อมบันทึกค่าเดิมของ `C-r1` ไว้ใน [art-combat-lab-log.md](art-combat-lab-log.md))
-   - โครงสร้างที่ปรับได้แยกเป็น 5 ส่วนชัดเจน:
-     - `knightTone` / `ninjaTone` (พารามิเตอร์สำหรับ `art_tone_shader.js` หรือ `null` เพื่อใช้วัสดุเดิม)
-     - `stage` (`floorTint`, `propTint`, `fogColor`, `exposure`, `envIntensity`)
-     - `lighting` (`hemiSky`, `hemiGround`, `hemiIntensity`, `sunColor`, `sunIntensity`)
-     - `groundShadow` (`color`, `scale`, `opacity`, `knightRingColor`, `ninjaRingColor`, `ringOpacity`)
-     - `vfx` (`recolor`, `swordTrail`, `hit`, `block`)
-
-## 5. วิธีเพิ่มฉากทดสอบใหม่ (Scenario)
-1. เปิด [art_combat_scenarios.js](../../public/dev/art_combat_scenarios.js)
-2. เพิ่มอ็อบเจกต์ใหม่ใน `SCENARIOS` (เช่น `shield_break` สำหรับทดสอบการ์ดแตกในรอบถัดไป) โดยระบุ:
-   - `id`, `label`, `desc`
-   - `length`, `standTime`, `swingAt`, `contactAt`, `inspectContactTime`
-   - `knightStart`, `ninjaStart`, `outcome`, ค่าท่า/ดาเมจ/ระยะผลักตาม `server.js`
-3. เพิ่มปุ่มหรือตัวเลือกใน [art-combat-lab.html](../../public/dev/art-combat-lab.html) เชื่อมเข้า `setScenario(...)` และเพิ่มเคสใน `releaseCombatResult(...)` หากมีผลสถานะใหม่ (เช่น `guard_break`)
-
-## 6. รูปแบบบันทึกการทดลอง (คัดลอกไปใช้ใน `art-combat-lab-log.md`)
-```markdown
-### YYYY-MM-DD · Revision (<เช่น C-r2>) — <หัวข้อ>
-- **ปัญหาที่เห็น**: ...
-- **คลิปและช่วงเวลา**: `<ชื่อไฟล์>` (`mm:ss–mm:ss`) — สิ่งที่สังเกต + สมมติฐาน
-- **ค่าที่เปลี่ยน**: ระบุ diff เทียบกับ baseline `A` / revision ก่อนหน้า
-- **วิธีทำซ้ำ**: URL + scenario + timestamp + preset + ระยะกล้อง
-- **หลักฐานก่อน–หลัง**: ลิงก์ภาพจาก `docs/handoff/evidence/art-combat-lab/`
-- **ผลหลังทดลองจริงและคำตัดสิน**: ใช้ต่อ / ปรับเพิ่ม / ย้อนกลับ + เหตุผล
-```
+## 4. ฉากทดสอบ (Scenarios)
+- **`golden_duel`** (`Golden Glade · Duel`): ฉาก Golden Scene ประลองมาตรฐาน Knight vs Ninja
+- **`golden_playable`** (`Golden Glade · Playable`): โหมดบังคับเล่นจริง WASD เดิน · J ตีคอมโบ · K กระโดด · L ป้องกัน
+- **`golden_showcase`** (`Golden Glade · Walk`): เดินวนตรวจแสงเงาและการแยกผิววัสดุ
+- **`hit` / `block` / `miss` / `attack2_hit`**: ฉากเทียบผลต่อสู้และ `attack2_ik_r2` บน `Sky Temple` เดิม

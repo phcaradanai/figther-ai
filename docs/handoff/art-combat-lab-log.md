@@ -4,6 +4,19 @@
 
 ---
 
+### 2026-11-28 · Revision `Painterly Pipeline 2.0` — Shared Painterly Shader, Golden Glade Diorama & Art Lab 2.0
+
+- **ปัญหาที่แก้**: แก้จุดอ่อนจากรอบ Proof (`art_tone_shader.js`) ที่ทิ้ง `reflectedLight` จนรับเงาจริงไม่ได้และฟอกหมวกอัศวินเป็นสีขาวชอล์ก พร้อมปรับ `makeToSMaterial` เดิมที่กดสีเกราะ/ชุดจนหม่นทึบ และเพิ่มระบบเชื่อมค่าจาก Lab เข้าสู่เกมจริงโดยตรง
+- **สิ่งที่พัฒนา**:
+  - `public/js/three/painterly_presets.js` + `/api/painterly-presets`: ระบบ 5 presets (`Original Baseline`, `Painterly Fantasy`, `Warm Storybook`, `Soft Watercolor`, `Woodland Fantasy`), Undo/Redo, JSON Import/Export, และ Apply to Game
+  - `public/js/three/painterly_shader.js` + `public/js/three/painterly_post.js`: เชดเดอร์ `MeshStandardMaterial` แยกวัสดุเกราะ/อาวุธ/โล่/ผ้าคลุม/ผิวหนัง, Shadow-lifting S-curve, Split Warm-Key/Cool-Shadow, Gouache grain, Subtle `#47362d` outline, Ground bounce, Perspective/Orthographic, และ Post-FX stack
+  - `public/js/three/golden_scene.js` + `MAPS.golden_glade`: ฉาก Golden Glade พร้อมพื้นสีน้ำกูอาช 1024×1024, หญ้าพริ้วลม, ซุ้มประตูโบราณพร้อมโคมไฟ, ต้นไม้, โขดหินมอสส์ และโหมด `golden_playable`
+  - อัปเกรด `public/dev/art-combat-lab.html` เป็น Studio 2.0 พร้อมตัวแบ่ง Split ลากได้, 6 แท็บปรับแต่งเรียลไทม์, Telemetry สด, และ R&D 3D vs Baked 2D Sprite Benchmark
+- **หลักฐานและรายละเอียด**: ดู [painterly-art-direction.md](painterly-art-direction.md), [painterly-art-history.md](painterly-art-history.md) และภาพใน `docs/handoff/evidence/painterly-pipeline/`
+- **ผลหลังทดลองจริงและคำตัดสิน**: **ผ่านและนำเข้าใช้งานใน `renderer3d.js` เป็นมาตรฐานหลัก** (`60 FPS / 16.7ms / 52 Draw Calls`, 0 console/WebGL errors)
+
+---
+
 ### 2026-11-27 · Revision `C-r1` — จูนสนาม แสง เงาใต้เท้า และสี FX รอบแรก (Knight vs Ninja, `attack1`)
 
 - **ปัญหาที่เห็น**:
