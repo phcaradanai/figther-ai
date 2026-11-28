@@ -161,6 +161,18 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (req.method === 'POST') {
+      const remoteAddr = req.socket?.remoteAddress || '';
+      const isLoopback = remoteAddr === '127.0.0.1' || remoteAddr === '::1' || remoteAddr === '::ffff:127.0.0.1';
+      if (!isLoopback && process.env.PAINTERLY_ALLOW_REMOTE_PUBLISH !== '1') {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Publishing presets is restricted to localhost' }));
+        return;
+      }
+      if (req.headers['x-painterly-confirm'] !== 'publish') {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Missing required X-Painterly-Confirm header' }));
+        return;
+      }
       let body = '';
       let tooLarge = false;
       req.on('data', chunk => {
@@ -172,26 +184,24 @@ const server = http.createServer((req, res) => {
           req.destroy();
         }
       });
-      req.on('end', () => {
+      req.on('end', async () => {
         if (tooLarge) return;
         try {
           const parsed = JSON.parse(body);
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !parsed.presets || typeof parsed.presets !== 'object') {
-            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: false, error: 'Invalid preset store payload' }));
+          const { validatePresetStorePayload } = await import('./public/js/three/painterly_presets.js');
+          const check = validatePresetStorePayload(parsed);
+          if (!check.ok) {
+            const status = check.builtInProtected ? 403 : 400;
+            res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: check.errors.join('; '), errors: check.errors }));
             return;
           }
-          const sanitized = {
-            schema: 'figther-ai.painterly-preset.v1',
-            activeId: typeof parsed.activeId === 'string' ? parsed.activeId : 'painterly_fantasy',
-            presets: parsed.presets
-          };
           fs.mkdirSync(path.dirname(presetFilePath), { recursive: true });
           const tmpPath = presetFilePath + '.tmp';
-          fs.writeFileSync(tmpPath, JSON.stringify(sanitized, null, 2), 'utf8');
+          fs.writeFileSync(tmpPath, JSON.stringify(check.store, null, 2), 'utf8');
           fs.renameSync(tmpPath, presetFilePath);
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: true, activeId: sanitized.activeId }));
+          res.end(JSON.stringify({ ok: true, activeId: check.store.activeId }));
         } catch (err) {
           res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: false, error: err.message }));

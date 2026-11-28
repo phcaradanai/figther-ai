@@ -599,7 +599,7 @@ export function createLabInspectorUI(host) {
     addSlider(inspBody, { label: 'Saturation', path: 'post.saturation', min: 0.5, max: 1.4, step: 0.01, tip: 'ความอิ่มตัวของสีภาพรวม' });
     addSlider(inspBody, { label: 'Color Temperature', path: 'post.temperature', min: -0.5, max: 0.5, step: 0.02, tip: 'ปรับความอุ่น/เย็นของทั้งเฟรม' });
     addSlider(inspBody, { label: 'Green / Magenta Tint', path: 'post.tint', min: -0.4, max: 0.4, step: 0.02, tip: 'ชดเชยโทนเขียว-ม่วง' });
-    addSlider(inspBody, { label: 'Screen-Space AO', path: 'post.aoStrength', min: 0.0, max: 0.6, step: 0.02, tip: 'เงาซอกขอบแบบเบาเพื่อเพิ่มมิติ' });
+    addSlider(inspBody, { label: 'Depth-Aware AO', path: 'post.aoStrength', min: 0.0, max: 0.6, step: 0.02, tip: 'เงาซอกขอบจากบัฟเฟอร์ความลึกเพื่อเพิ่มมิติ' });
     addSlider(inspBody, { label: 'Bloom Strength', path: 'post.bloomStrength', min: 0.0, max: 0.5, step: 0.01, tip: 'แสงฟุ้งนุ่มเฉพาะจุดสว่างจัด' });
     addSlider(inspBody, { label: 'Bloom Threshold', path: 'post.bloomThreshold', min: 0.5, max: 1.2, step: 0.02, tip: 'ขีดจำกัดความสว่างก่อนเกิด Bloom' });
     addSlider(inspBody, { label: 'Vignette', path: 'post.vignette', min: 0.0, max: 0.6, step: 0.02, tip: 'กรอบเงาจางรอบขอบจอแบบหนังสือนิทาน' });
@@ -676,8 +676,12 @@ export function createLabInspectorUI(host) {
   };
 
   container.querySelector('#btnApplyGame').onclick = async () => {
+    const prevId = getPreset().id;
     const res = await publishPresetToServer(getPreset(), getStore());
     onStoreChange(res.store);
+    if (res.preset && res.preset.id !== prevId) {
+      onPresetMutate(res.preset, { switchId: res.preset.id, skipUndo: true });
+    }
     refreshPresetDropdown();
     showStatus(res.ok ? `ส่ง "${res.preset.name}" เข้าเกมจริงเรียบร้อย!` : 'บันทึก LocalStorage แล้ว (Server ไม่ตอบสนอง)');
   };

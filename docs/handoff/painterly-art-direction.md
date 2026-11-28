@@ -53,19 +53,27 @@ Both the live game (`/?renderer=3d`) and **Art & Combat Lab 2.0** (`/dev/art-com
 
 ## 5. Performance & Regression Comparison (Measured in Browser)
 
-Measured live on `http://localhost:3010/dev/art-combat-lab.html` (`hit` scenario, `cam=41`, continuous playback):
+Measured live on `http://localhost:3010/dev/art-combat-lab.html` (`Golden Glade · Duel`, `0.15s`, `cam=41`, `Painterly Fantasy` vs `Original Baseline`):
 
-| Mode | FPS | Frame Time | Scene Draw Calls | Scene Triangles | Geometries / Textures |
+| Mode | FPS | Frame Time | Scene Pass (Calls / Tris) | Total Incl. Shadows, Post & Outline (Calls / Tris) | Geometries / Textures |
 | --- | --- | --- | --- | --- | --- |
-| **Original Baseline** (`Original (4)`) | 60 FPS | 16.7 ms | 52 | 40,633 | 45 / 46 |
-| **Painterly Fantasy** (`Single (3)`) | 60 FPS | 16.7 ms | 52 | 40,521 | 45 / 46 |
+| **Original Baseline** (`Original (4)`) | 60 FPS | 16.7 ms | 348 / 87,652 | 348 / 87,652 | 230 / 55 |
+| **Painterly Fantasy** (`Single (3)`) | 60 FPS | 16.7 ms | 348 / 87,592 | 706 / 174,911 | 230 / 55 |
+| **Close-Up 3D** (`cam=13`, `Single`) | 60 FPS | 16.7 ms | 258 / 85,366 | 526 / 170,459 | 230 / 55 |
+| **Close-Up + 512×512 Sprite Twin** | 60 FPS | 16.7 ms | 278 / 124,164 | 549 / 209,619 | 230 / 56 |
 
 - All existing animations, IK (`attack2_ik_r2`), foot locks, hit-stop, blade-contact hit sync, `KnightHolyVFX` + `FxSystem`, Motion Rig Lab, and live multiplayer combat remain 100% intact.
 
 ---
 
-## 6. Remaining Limitations & Recommended Next Steps
+## 6. Phase 2 Production Art Pipeline Upgrades
 
-1. **Baked Diffuse Artifacts on Other Heroes**: Knight and Ninja were verified in detail; Mage, Cowboy, and Samurai share the same `PainterlyMaterialController` pipeline automatically, and procedural-chibi heroes (`witch`, `cyborg`, `viking`, `striker`, `reaper`) also receive painterly shading via `vertexColors`, though per-hero `characterOverrides` can be further fine-tuned in the Lab.
-2. **Sky Temple / Older Arena Props**: `golden_glade` showcases the full hand-painted foliage, stone path, archway, and wind-sway pipeline; older maps (`sky_temple`, `mossgate_ruins`, `lava_citadel`) inherit the lighting, shader, and post stack and can be gradually upgraded with bespoke painterly prop textures using `golden_scene.js` as the template.
-3. **Baked 2D Sprite Verdict**: Keep real-time 3D + painterly shader pipeline (see [painterly-art-history.md](painterly-art-history.md#3d-vs-baked-2d-sprite-evaluation)).
+1. **Multi-Layer Terrain & Hand-Painted Props (`public/js/three/golden_scene.js`, `stage.js`)**:
+   - Replaced procedural canvas terrain and primitive sphere/triangle props with 5 hand-painted terrain maps blended via domain-warped FBM (`courtyard_medallion.jpg`, `meadow_grass.jpg`, `mossy_stone_path.jpg`, `worn_dirt_gravel.jpg`, `forest_moss.jpg`), a storybook ruin panorama sky (`golden_glade_sky.jpg`), curved bark-textured oak trees with 28 alpha-cutout leaf cluster cards (`canopy_clusters.png`) + leaf depth shadow cutouts, clustered ground flora (`vegetation_cards.png`), FBM-sculpted flat-bottom boulders, and a 9-voussoir stone archway with trailing ivy.
+2. **Non-Destructive Knight Albedo Upgrade (`public/js/three/painterly_shader.js`)**:
+   - Added UV-locked (`flipY = false`, `SRGBColorSpace`) texture overrides for `KnightBodyToSMat`, `KnightHelmetToSMat`, `KnightShieldToSMat`, and `KnightSwordToSMat`, toggleable cleanly via `shader.mode === 'original'` and disposed safely via `ownedMap`.
+3. **Genuine Depth-Aware AO & Server Security (`painterly_post.js`, `server.js`, `painterly_presets.js`)**:
+   - Upgraded AO from luminance micro-contrast to genuine dual-buffer `DepthTexture` linearization (`PainterlyDepthAoShader`) supporting Perspective and Orthographic cameras.
+   - Restricted `/api/painterly-presets` `POST` to localhost + `X-Painterly-Confirm: publish`, enforced full schema/range/hex validation (`validatePresetStorePayload`), prevented built-in presets from being overwritten (`403`), and prevented stale `localStorage`/server caches from overriding updated built-in presets.
+4. **Asset Provenance**: Documented in [asset-provenance-manifest.md](asset-provenance-manifest.md).
+5. **Baked 2D Sprite Verdict**: Keep real-time 3D + painterly shader pipeline (see [painterly-art-history.md](painterly-art-history.md#3-3d-vs-baked-2d-sprite-evaluation)).

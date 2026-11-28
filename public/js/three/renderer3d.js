@@ -1155,11 +1155,27 @@ export class ThreeRenderer {
     }
 
     const now = performance.now();
+    const projectedTexts = [];
     for (const t of this.fx.texts) {
       const k = (now - t.born) / t.ttl;
+      if (k < 0 || k >= 1) continue;
       const rise = t.kind === 'dmg' ? 0.9 * (1 - Math.pow(1 - k, 2)) : t.kind === 'callout' ? 0.35 * k : 0.7 * k;
       const s = this.toScreen(t.x + (t.kind === 'dmg' ? t.jitter : 0), t.y + rise, t.z);
       if (!s) continue;
+      projectedTexts.push({ t, k, x: s.x, y: s.y });
+    }
+    for (let i = 0; i < projectedTexts.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const a = projectedTexts[i];
+        const b = projectedTexts[j];
+        if (Math.abs(a.x - b.x) < 76) {
+          const dy = a.y - b.y;
+          if (Math.abs(dy) < 22) a.y -= (22 - Math.abs(dy));
+        }
+      }
+    }
+    for (const item of projectedTexts) {
+      const { t, k, x, y } = item;
       const pop = t.kind === 'dmg' || t.kind === 'big' ? (k < 0.12 ? 1.7 - (k / 0.12) * 0.7 : 1) : 1;
       const alpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
       const px = (t.kind === 'dmg' ? 26 : t.kind === 'big' ? 28 : t.kind === 'callout' ? 21 : 15) * pop;
@@ -1169,18 +1185,18 @@ export class ThreeRenderer {
       ctx.strokeStyle = 'rgba(40,16,8,0.9)';
       if (t.kind === 'callout') {
         ctx.shadowColor = t.color;
-        ctx.shadowBlur = 14;
+        ctx.shadowBlur = 6;
       }
-      ctx.strokeText(t.text, s.x, s.y);
+      ctx.strokeText(t.text, x, y);
       if (t.kind === 'dmg') {
-        const grd = ctx.createLinearGradient(0, s.y - px, 0, s.y);
+        const grd = ctx.createLinearGradient(0, y - px, 0, y);
         grd.addColorStop(0, '#fff7cc');
         grd.addColorStop(1, t.color);
         ctx.fillStyle = grd;
       } else {
         ctx.fillStyle = t.kind === 'callout' ? '#ffffff' : t.color;
       }
-      ctx.fillText(t.text, s.x, s.y);
+      ctx.fillText(t.text, x, y);
       ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
     }

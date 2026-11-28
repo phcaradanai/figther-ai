@@ -4,6 +4,19 @@
 
 ---
 
+### 2026-11-28 · Phase 2 — Hand-Painted Golden Glade Assets, Knight Albedo Pass & Technical Review Fixes
+
+- **ปัญหาที่แก้ (จากผลรีวิว Phase 1)**:
+  - `Golden Glade` ยังมีลักษณะคล้ายโมเดลโพลีกอนต่ำจากโค้ด (ต้นไม้ทรงกลม ใบหญ้าสามเหลี่ยม พื้น `1024` ชิ้นเดียว และซุ้มประตูทรงเรขาคณิตแข็ง) รวมถึงโทนแสง/หมอกเดิมติดเหลืองเขียวหม่น (`groundTint: '#f2ece0'`)
+  - ด้านเทคนิค: Screen-Space AO เดิมเป็นเพียง local luminance contrast, `/api/painterly-presets` ยังไม่ตรวจ schema/สิทธิ์/การเขียนทับ built-in preset เต็มรูปแบบ และ `renderer.info` ยังวัดไม่ครบทั้ง shadows/post/outline
+- **สิ่งที่พัฒนา**:
+  - **Environment & Foliage Art**: เปลี่ยนพื้นเป็น multi-layer terrain splat 5 เท็กซ์เจอร์ (`courtyard_medallion`, `meadow_grass`, `mossy_stone_path`, `worn_dirt_gravel`, `forest_moss`) พร้อมขอบเบลนด์ FBM + ฉากหลัง `golden_glade_sky.jpg`; เปลี่ยนต้นไม้เป็นลำต้นเปลือกไม้โค้ง + แผ่นใบไม้ alpha-cutout 28 ใบ (`canopy_clusters.png`) พร้อมเงาใบไม้โปร่งแสง; จัดกลุ่มเฟิร์น/โคลเวอร์/ดอกไม้ป่า (`vegetation_cards.png`); อัปเกรดซุ้มประตู 9-voussoir, โขดหิน `mossy_boulder.jpg`, และโคมหิน `sanctuary_stone.jpg`
+  - **Knight Albedo & Lighting/VFX**: เพิ่ม texture override แบบ non-destructive 4 ชิ้น (`knight_{body,helmet,shield,sword}_painterly.png`, `flipY = false`) ใน `painterly_shader.js`; ปรับ presets ให้พื้นและหมอกใสสว่างเป็นธรรมชาติ (`groundTint: '#ffffff'`, `bloomStrength: 0.06`), ลดเงาฟุ้งบน callout (`shadowBlur = 6`), และเพิ่ม vertical de-overlapping บนข้อความปะทะ 2D
+  - **Technical Fixes**: เปลี่ยน `PainterlyPostStack` มาใช้ `PainterlyDepthAoShader` บนคู่ `DepthTexture` อิสระ 2 ตัว (`Depth-Aware AO`), ล็อก `/api/painterly-presets` ด้วย `localhost + X-Painterly-Confirm: publish + validatePresetStorePayload` (กันเขียนทับ built-ins 403), ป้องกัน `localStorage`/server ค่าเก่ามาทับ built-in ในโค้ด, แสดง telemetry ครบทั้ง `Scene` และ `Total` passes, และขยาย sprite comparison เป็น `512×512`
+- **ผลตรวจ & หลักฐาน**: `60 FPS / 16.7ms (Scene 348c / Total 706c)` บน Lab, Live Game (`/?renderer=3d`) และ `/dev/motion-rig-lab.html` ผ่านครบโดยไม่มี console/WebGL errors — ดู [painterly-art-direction.md](painterly-art-direction.md), [asset-provenance-manifest.md](asset-provenance-manifest.md), และภาพใน `docs/handoff/evidence/painterly-phase2/`
+
+---
+
 ### 2026-11-28 · Revision `Painterly Pipeline 2.0` — Shared Painterly Shader, Golden Glade Diorama & Art Lab 2.0
 
 - **ปัญหาที่แก้**: แก้จุดอ่อนจากรอบ Proof (`art_tone_shader.js`) ที่ทิ้ง `reflectedLight` จนรับเงาจริงไม่ได้และฟอกหมวกอัศวินเป็นสีขาวชอล์ก พร้อมปรับ `makeToSMaterial` เดิมที่กดสีเกราะ/ชุดจนหม่นทึบ และเพิ่มระบบเชื่อมค่าจาก Lab เข้าสู่เกมจริงโดยตรง

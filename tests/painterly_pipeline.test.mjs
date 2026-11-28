@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -15,9 +16,11 @@ import {
   importPresetJson,
   resetPresetSection,
   resolveCharacterPreset,
-  validatePreset
+  validatePreset,
+  validatePresetStorePayload
 } from '../public/js/three/painterly_presets.js';
 import { attachPainterlyController } from '../public/js/three/painterly_shader.js';
+import { Stage } from '../public/js/three/stage.js';
 
 const { ChibiView } = await loadChibiViews();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +57,7 @@ test('all 5 built-in presets pass validation, differ meaningfully, and round-tri
   assert.equal(snapshots.size, 5, 'Each built-in preset must define distinct visual parameters');
 });
 
-test('validatePreset rejects malformed JSON, wrong schema, and invalid enum values', () => {
+test('validatePreset rejects malformed JSON, wrong schema, invalid enums, out-of-range numbers, and bad hex colors', () => {
   assert.equal(importPresetJson('{not valid json').ok, false);
   assert.equal(validatePreset({ schema: 'wrong.v0', id: 'x', name: 'x' }).ok, false);
 
@@ -66,8 +69,63 @@ test('validatePreset rejects malformed JSON, wrong schema, and invalid enum valu
   badProj.camera.projection = 'fisheye';
   assert.equal(validatePreset(badProj).ok, false);
 
+  const badRange = clonePreset(BUILTIN_PRESETS.painterly_fantasy);
+  badRange.post.bloomStrength = 99;
+  assert.equal(validatePreset(badRange).ok, false);
+
+  const badHex = clonePreset(BUILTIN_PRESETS.painterly_fantasy);
+  badHex.shader.shadowTint = 'not-a-hex';
+  assert.equal(validatePreset(badHex).ok, false);
+
+  const storeOverwrite = validatePresetStorePayload({
+    schema: PAINTERLY_SCHEMA_VERSION,
+    activeId: 'painterly_fantasy',
+    presets: { painterly_fantasy: clonePreset(BUILTIN_PRESETS.painterly_fantasy) }
+  });
+  assert.equal(storeOverwrite.ok, false);
+  assert.equal(storeOverwrite.builtInProtected, true);
+
   const reset = resetPresetSection({ ...badMode, shader: { ...badMode.shader, softShading: 0.1 } }, 'shader');
   assert.equal(reset.shader.softShading, BUILTIN_PRESETS.painterly_fantasy.shader.softShading);
+});
+
+test('golden_glade Stage builds cleanly and disposes all tracked GPU resources', () => {
+  const prevDoc = globalThis.document;
+  const noop = () => {};
+  const fakeGrad = () => ({ addColorStop: noop });
+  const fakeCtx = {
+    fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+    createLinearGradient: fakeGrad, createRadialGradient: fakeGrad,
+    fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop,
+    closePath: noop, moveTo: noop, lineTo: noop, arc: noop, quadraticCurveTo: noop,
+    fill: noop, stroke: noop, save: noop, restore: noop, translate: noop, rotate: noop,
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData: noop
+  };
+  globalThis.document = {
+    createElement: () => ({ width: 256, height: 256, getContext: () => fakeCtx })
+  };
+  try {
+    const stage = new Stage(GAME_DATA.MAPS.golden_glade);
+    assert.ok(stage.goldenCtrl, 'golden_glade must initialize goldenCtrl props controller');
+    assert.ok(stage.disposables.length >= 25, `Expected tracked disposables, got ${stage.disposables.length}`);
+    assert.ok(stage.goldenCtrl.grassInst?.count > 0, 'clustered grass cards must be populated');
+    assert.ok(stage.goldenCtrl.fernInst?.count > 0, 'clustered fern cards must be populated');
+
+    let disposeCalls = 0;
+    for (const d of stage.disposables) {
+      if (d && typeof d.dispose === 'function') {
+        const orig = d.dispose.bind(d);
+        d.dispose = () => { disposeCalls++; return orig(); };
+      }
+    }
+    stage.dispose();
+    assert.equal(stage.disposed, true);
+    assert.equal(disposeCalls, stage.disposables.length, 'Every tracked resource must be disposed');
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
 });
 
 test('PainterlyMaterialController attaches to skinned Knight & Ninja, preserves hit-flash, and disposes cleanly', () => {
@@ -124,7 +182,14 @@ test('golden_glade exists in GAME_DATA.MAPS with walkable courtyard and spawns',
   }
 });
 
-test('/api/painterly-presets GET and POST validation works on server.js', { timeout: 10000 }, async (t) => {
+test('/api/painterly-presets GET, auth guard, built-in protection, schema validation, and valid POST round-trip', { timeout: 10000 }, async (t) => {
+  const presetFilePath = path.join(__dirname, '../public/assets/presets/painterly_presets.json');
+  const hadFile = fs.existsSync(presetFilePath);
+  const originalJson = hadFile ? fs.readFileSync(presetFilePath, 'utf8') : null;
+  t.after(() => {
+    if (hadFile) fs.writeFileSync(presetFilePath, originalJson, 'utf8');
+  });
+
   const serverPath = path.join(__dirname, '../server.js');
   const child = spawn(process.execPath, ['-e', `
     const http = require('node:http');
@@ -145,6 +210,19 @@ test('/api/painterly-presets GET and POST validation works on server.js', { time
     child.once('error', reject);
   });
 
+  const postJson = (headers, payload) => new Promise((resolve, reject) => {
+    const req = http.request(`http://127.0.0.1:${port}/api/painterly-presets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers }
+    }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, body: body ? JSON.parse(body) : null }));
+    });
+    req.on('error', reject);
+    req.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+  });
+
   const getRes = await new Promise((resolve, reject) => {
     http.get(`http://127.0.0.1:${port}/api/painterly-presets`, (res) => {
       let body = '';
@@ -155,13 +233,37 @@ test('/api/painterly-presets GET and POST validation works on server.js', { time
   assert.equal(getRes.status, 200);
   assert.equal(getRes.json.schema, PAINTERLY_SCHEMA_VERSION);
 
-  const badPostStatus = await new Promise((resolve, reject) => {
-    const req = http.request(`http://127.0.0.1:${port}/api/painterly-presets`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
-    }, (res) => resolve(res.statusCode));
-    req.on('error', reject);
-    req.end('{"invalid":true}');
-  });
-  assert.equal(badPostStatus, 400);
+  // Missing X-Painterly-Confirm header -> 403
+  const unauthRes = await postJson({}, { schema: PAINTERLY_SCHEMA_VERSION, activeId: 'painterly_fantasy', presets: {} });
+  assert.equal(unauthRes.status, 403);
+
+  // Attempting to overwrite built-in preset -> 403
+  const overwriteRes = await postJson(
+    { 'X-Painterly-Confirm': 'publish' },
+    { schema: PAINTERLY_SCHEMA_VERSION, activeId: 'painterly_fantasy', presets: { painterly_fantasy: clonePreset(BUILTIN_PRESETS.painterly_fantasy) } }
+  );
+  assert.equal(overwriteRes.status, 403);
+
+  // Out-of-range schema field -> 400
+  const badPreset = clonePreset(BUILTIN_PRESETS.painterly_fantasy);
+  badPreset.id = 'bad_range_test';
+  badPreset.builtIn = false;
+  badPreset.post.exposure = 500;
+  const badSchemaRes = await postJson(
+    { 'X-Painterly-Confirm': 'publish' },
+    { schema: PAINTERLY_SCHEMA_VERSION, activeId: 'bad_range_test', presets: { bad_range_test: badPreset } }
+  );
+  assert.equal(badSchemaRes.status, 400);
+
+  // Valid custom preset publish -> 200
+  const goodPreset = clonePreset(BUILTIN_PRESETS.painterly_fantasy);
+  goodPreset.id = 'test_custom_publish';
+  goodPreset.name = 'Test Custom Publish';
+  goodPreset.builtIn = false;
+  const okRes = await postJson(
+    { 'X-Painterly-Confirm': 'publish' },
+    { schema: PAINTERLY_SCHEMA_VERSION, activeId: 'test_custom_publish', presets: { test_custom_publish: goodPreset } }
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.body.activeId, 'test_custom_publish');
 });

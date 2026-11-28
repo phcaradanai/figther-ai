@@ -553,6 +553,7 @@
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     renderer.setPixelRatio(dpr);
+    renderer.info.autoReset = false;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.NeutralToneMapping;
@@ -1177,10 +1178,15 @@
         return;
       }
       if (!spriteEvalRT) {
-        spriteEvalRT = new THREE.WebGLRenderTarget(256, 256, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+        spriteEvalRT = new THREE.WebGLRenderTarget(512, 512, {
+          minFilter: THREE.LinearMipmapLinearFilter,
+          magFilter: THREE.LinearFilter,
+          generateMipmaps: true
+        });
+        spriteEvalRT.texture.colorSpace = THREE.SRGBColorSpace;
         const mat = new THREE.SpriteMaterial({ map: spriteEvalRT.texture, transparent: true });
         spriteBillboard = new THREE.Sprite(mat);
-        spriteBillboard.scale.set(2.8, 2.8, 1);
+        spriteBillboard.scale.set(2.4, 2.4, 1);
         scene.add(spriteBillboard);
       }
       if (Math.abs(labState.simTime - lastSpriteBakeAt) > 0.015 || labState.paused) {
@@ -1221,7 +1227,7 @@
         spriteBillboard.visible = prevSprite;
       }
       spriteBillboard.visible = true;
-      spriteBillboard.position.set(knight.x + 1.8, knight.y + 1.15, knight.z - 1.2);
+      spriteBillboard.position.set(knight.x + 1.05, knight.y + 0.92, knight.z - 1.05);
     }
 
     const _proj = new THREE.Vector3();
@@ -1257,12 +1263,28 @@
         octx.fillRect(s.x - barW / 2, s.y + 5, barW * pct, barH);
       }
 
+      const projectedTexts = [];
       for (const t of fx.texts) {
         const k = (simNowMs - t.born) / t.ttl;
         if (k < 0 || k >= 1) continue;
         const rise = t.kind === 'dmg' ? 0.9 * (1 - Math.pow(1 - k, 2)) : 0.7 * k;
         const s = projectToViewport(cam, t.x + (t.kind === 'dmg' ? t.jitter : 0), t.y + rise, t.z, projVx, projW, h);
         if (!s) continue;
+        projectedTexts.push({ t, k, x: s.x, y: s.y });
+      }
+      for (let i = 0; i < projectedTexts.length; i++) {
+        for (let j = 0; j < i; j++) {
+          const a = projectedTexts[i];
+          const b = projectedTexts[j];
+          if (Math.abs(a.x - b.x) < 76) {
+            const dy = a.y - b.y;
+            if (Math.abs(dy) < 22) a.y -= (22 - Math.abs(dy));
+          }
+        }
+      }
+      const vfxCfg = preset.vfx || BUILTIN_PRESETS.painterly_fantasy.vfx;
+      for (const item of projectedTexts) {
+        const { t, k, x, y } = item;
         const pop = t.kind === 'dmg' ? (k < 0.12 ? 1.65 - (k / 0.12) * 0.65 : 1) : 1;
         const alpha = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
         const px = (t.kind === 'dmg' ? 24 : 15) * pop;
@@ -1270,10 +1292,9 @@
         octx.font = font(px);
         octx.lineWidth = t.kind === 'dmg' ? 4.5 : 3.5;
         octx.strokeStyle = 'rgba(40,16,8,0.9)';
-        octx.strokeText(t.text, s.x, s.y);
-        const vfxCfg = preset.vfx || BUILTIN_PRESETS.painterly_fantasy.vfx;
+        octx.strokeText(t.text, x, y);
         octx.fillStyle = t.kind === 'dmg' ? vfxCfg.hit.damageText : (t.text.startsWith('BLOCK') ? vfxCfg.block.text : t.color);
-        octx.fillText(t.text, s.x, s.y);
+        octx.fillText(t.text, x, y);
         octx.globalAlpha = 1;
       }
       octx.restore();
@@ -1379,6 +1400,7 @@
       const h = viewportWrap.clientHeight || window.innerHeight;
       octx.clearRect(0, 0, w, h);
       renderer.autoClear = false;
+      renderer.info.reset();
       renderer.setRenderTarget(null);
       lastSceneCalls = 0;
       lastSceneTris = 0;
@@ -1405,6 +1427,8 @@
         renderSinglePass(0, 0, w, h, activePreset, realDt, false);
       }
 
+      const totalCalls = renderer.info.render.calls;
+      const totalTris = renderer.info.render.triangles;
       fpsFrames++;
       fpsAccum += realDt;
       if (fpsAccum >= 0.45) {
@@ -1413,7 +1437,7 @@
         fpsFrames = 0;
         fpsAccum = 0;
         const mem = renderer.info.memory;
-        telemetryEl.textContent = `FPS ${lastFps} | ${lastFrameMs.toFixed(1)}ms | Calls ${lastSceneCalls} | Tris ${lastSceneTris} | Geo ${mem.geometries} | Tex ${mem.textures}`;
+        telemetryEl.textContent = `FPS ${lastFps} | ${lastFrameMs.toFixed(1)}ms | Scene ${lastSceneCalls}c/${lastSceneTris}t | Total ${totalCalls}c/${totalTris}t | Geo ${mem.geometries} | Tex ${mem.textures}`;
       }
       updateTimelineUI();
     }
@@ -1626,8 +1650,8 @@
         const info = document.getElementById('spriteEvalInfo');
         if (info) {
           info.textContent = enabled
-            ? 'เปิดเทียบ Sprite 256×256: สไปรต์เบกใช้ 1 draw call แต่ภาพแบนเมื่อหมุนกล้อง/เปลี่ยนแสงจริง และเสียการรับเงา 3D แบบเรียลไทม์'
-            : 'แสดงสไปรต์ 2D ที่เบกจาก Knight 3D ไว้ข้างตัวจริงเพื่อเทียบความคมและข้อจำกัดด้านมุมหมุน/แสง';
+            ? 'เปิดเทียบ Sprite 512×512: สไปรต์เบกใช้ 1 draw call แต่ภาพแบนเมื่อหมุนกล้อง/เปลี่ยนแสงจริง และเสียการรับเงา 3D แบบเรียลไทม์'
+            : 'แสดงสไปรต์ 2D 512×512 ที่เบกจาก Knight 3D ไว้ข้างตัวจริงเพื่อเทียบความคมและข้อจำกัดด้านมุมหมุน/แสง';
         }
       }
     });

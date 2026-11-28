@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeCloudTexture, makeMagicCircle, makeToonRamp } from './textures.js';
 import { makeArenaFloor, makeArenaSky, makeArenaWall, makeConveyorTread, makeShrineInlay, makeTideTexture } from './arena_textures.js';
-import { buildGoldenGladeProps, makeGoldenMeadowFloor } from './golden_scene.js';
+import { buildGoldenGladeProps, createGoldenTerrainMaterial, loadPainterlyAsset, makeGoldenMeadowFloor } from './golden_scene.js';
 
 const loader = new THREE.TextureLoader();
 const texCache = new Map();
@@ -14,7 +14,7 @@ const paintedArenas = new Map();
 let tavernModel;
 function loadTex(name) {
   if (!texCache.has(name)) {
-    const t = loader.load(`/assets/tos/arena/${name}.jpg`);
+    const t = typeof document !== 'undefined' ? loader.load(`/assets/tos/arena/${name}.jpg`) : new THREE.DataTexture(new Uint8Array([210, 200, 180, 255]), 1, 1);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     texCache.set(name, t);
@@ -28,11 +28,11 @@ let CIRCLE_TEX = null;
 
 export const THEMES = {
   golden_glade: {
-    surface: ['#90a663', '#667449', '#b4c278', '#788e52'],
-    ridges: ['#8aa09a', '#a9b8ad', '#cbd2bd'],
-    cliff: ['#b6a47e', '#76664a'], under: '#6e5e46', trim: '#8fa35e',
-    fog: '#e9e2ce', fogNear: 46, fogFar: 118, hemiSky: '#f6efe0', hemiGround: '#869ea3', hemiI: 1.04, sun: '#fff2d6', sunI: 1.52,
-    cloud: '#fff8ec', cloudOpacity: 0.36, cloudY: [-14, -7], props: 'golden_glade', skyIntensity: 0.92
+    surface: ['#88ad55', '#617a48', '#b8cf7a', '#74984e'],
+    skyPath: '/assets/painterly/terrain/golden_glade_sky.jpg',
+    cliff: ['#b6a47e', '#76664a'], under: '#645c4b', trim: '#8fa35e',
+    fog: '#dde7ea', fogNear: 52, fogFar: 130, hemiSky: '#eef6ff', hemiGround: '#7d8fa8', hemiI: 1.06, sun: '#fff5e0', sunI: 1.56,
+    cloud: '#fffaf2', cloudOpacity: 0.28, cloudY: [-14, -7], props: 'golden_glade', skyIntensity: 0.96
   },
   sky_temple: {
     courtArt: { platform: 'sanctuary_court', image: 'sanctuary_floor' },
@@ -251,6 +251,9 @@ export class Stage {
         const gScale = Math.max(0, Math.min(1.5, envCfg.grassDensity ?? 1.0));
         const baseCount = gc.baseGrassCount || gc.maxGrassCount;
         gc.grassInst.count = Math.min(gc.maxGrassCount, Math.round(baseCount * gScale));
+        if (gc.fernInst) {
+          gc.fernInst.count = Math.min(gc.maxFernCount, Math.round(gc.maxFernCount * Math.min(1.0, gScale)));
+        }
         if (gc.flowerInst) {
           gc.flowerInst.count = Math.min(gc.maxFlowerCount, Math.round(gc.maxFlowerCount * Math.min(1.0, gScale)));
         }
@@ -268,7 +271,7 @@ export class Stage {
         const active = Math.round(gc.ambientCount * Math.min(1.0, pScale));
         gc.ambientPoints.geometry.setDrawRange(0, active);
         gc.ambientPoints.visible = showProps && active > 0;
-        gc.ambientPoints.material.opacity = Math.min(0.95, 0.55 * pScale);
+        gc.ambientPoints.material.opacity = Math.min(0.95, 0.48 * pScale);
       }
     }
   }
@@ -280,7 +283,11 @@ export class Stage {
 
   applyEnvironment(scene, hemi, sun) {
     const th = this.theme;
-    scene.background = th.backdrop ? new THREE.Color(th.backdrop) : (this.painting.sky || loadTex(th.sky));
+    scene.background = th.backdrop
+      ? new THREE.Color(th.backdrop)
+      : (th.skyPath
+        ? loadPainterlyAsset(this, th.skyPath, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping })
+        : (this.painting.sky || loadTex(th.sky)));
     scene.backgroundIntensity = th.skyIntensity ?? 1;
     scene.fog = new THREE.Fog(th.fog, th.fogNear, th.fogFar);
     hemi.color.set(th.hemiSky);
@@ -313,23 +320,23 @@ export class Stage {
       const cx = p.x + p.w / 2;
       const cz = p.z + p.d / 2;
       const fittedArt = (th.courtArt?.platform === p.id && p.w === p.d) || (p.id === 'golden_court');
-      let top;
-      if (p.id === 'golden_court') {
-        const floors = this.painting.floors;
-        if (!floors.has('golden_meadow')) floors.set('golden_meadow', makeGoldenMeadowFloor());
-        top = floors.get('golden_meadow');
-      } else if (fittedArt) {
-        top = loadTex(th.courtArt.image);
-      } else {
-        const floors = this.painting.floors;
-        if (!floors.has(p.finish)) floors.set(p.finish, makeArenaFloor(th, p.finish));
-        top = floors.get(p.finish);
+      let top = null;
+      if (p.id !== 'golden_court') {
+        if (fittedArt) {
+          top = loadTex(th.courtArt.image);
+        } else {
+          const floors = this.painting.floors;
+          if (!floors.has(p.finish)) floors.set(p.finish, makeArenaFloor(th, p.finish));
+          top = floors.get(p.finish);
+        }
       }
       const geometry = this.track(new THREE.BoxGeometry(p.w, h, p.d));
       mapPlatformUVs(geometry, p, fittedArt);
-      const topMat = this.track(p.finish === 'ice'
-        ? new THREE.MeshPhongMaterial({ map: top, specular: '#819ba5', shininess: 30 })
-        : lambert('#ffffff', { map: top }));
+      const topMat = p.id === 'golden_court'
+        ? createGoldenTerrainMaterial(this)
+        : this.track(p.finish === 'ice'
+          ? new THREE.MeshPhongMaterial({ map: top, specular: '#819ba5', shininess: 30 })
+          : lambert('#ffffff', { map: top }));
       const box = new THREE.Mesh(geometry, [sideMat, sideMat, topMat, underside, sideMat, sideMat]);
       box.name = p.id;
       box.position.set(cx, p.y - h / 2, cz);

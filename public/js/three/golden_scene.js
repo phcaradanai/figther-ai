@@ -1,15 +1,17 @@
 // ============================================================================
-// Golden Glade ("Golden Scene") — Hand-Painted Storybook Diorama Benchmark
-// Includes:
-// - 1024x1024 gouache-painted meadow, moss, & stepping-stone courtyard texture
-// - Wind-swaying instanced grass tufts & wildflowers (scaled by grassDensity)
-// - Weathered limestone pathway slabs & curbs
-// - Layered painterly storybook trees & mossy boulders with ground contact shadows
-// - North-west Sanctuary Archway & swaying amber lantern shrine
-// - Floating sunlit pollen & petal ambient particles
+// Golden Glade ("Golden Scene") — Hand-Painted Storybook Diorama Environment
+// Authentic Tree of Savior-inspired original art pipeline:
+// - Multi-layer hand-painted terrain shader splatting (courtyard medallion,
+//   meadow grass, mossy stone path, worn dirt gravel, and forest moss)
+// - Tapered bark-textured trees with layered alpha-cutout broadleaf canopies
+//   and foliage shadow cutouts
+// - Organic botanical vegetation clusters (clover grass, ferns, wildflowers, ivy)
+// - Carved multi-voussoir sanctuary archway, ivy drapes, mossy granite clusters,
+//   and stone garden lanterns
+// - Restrained drifting sunlit pollen & leaves
 // ============================================================================
 import * as THREE from 'three';
-import { makeParticleAtlas, makeShadowTexture } from './textures.js';
+import { makeShadowTexture } from './textures.js';
 
 function makeRng(seed = 42) {
   let s = seed >>> 0;
@@ -19,350 +21,376 @@ function makeRng(seed = 42) {
   };
 }
 
-function paintBrushStroke(ctx, x, y, len, wid, angle, color, alpha) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, len * 0.5, wid * 0.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+function fbm2(x, z) {
+  const n1 = Math.sin(x * 0.43 + 1.1) * Math.cos(z * 0.39 - 0.7);
+  const n2 = Math.sin(x * 0.91 - z * 0.67 + 2.3) * 0.5;
+  const n3 = Math.cos(x * 1.87 + z * 1.43 - 0.4) * 0.25;
+  return (n1 + n2 + n3) * 0.28 + 0.5;
+}
+
+const sharedTexLoader = typeof document !== 'undefined' ? new THREE.TextureLoader() : null;
+
+export function loadPainterlyAsset(stage, url, opts = {}) {
+  let tex;
+  if (sharedTexLoader) {
+    tex = sharedTexLoader.load(url);
+  } else {
+    const px = new Uint8Array([190, 196, 175, 255]);
+    tex = new THREE.DataTexture(px, 1, 1);
+    tex.needsUpdate = true;
+  }
+  tex.colorSpace = opts.colorSpace || THREE.SRGBColorSpace;
+  tex.wrapS = opts.wrapS ?? THREE.RepeatWrapping;
+  tex.wrapT = opts.wrapT ?? THREE.RepeatWrapping;
+  tex.anisotropy = opts.anisotropy ?? 8;
+  if (opts.flipY !== undefined) tex.flipY = opts.flipY;
+  return stage ? stage.track(tex) : tex;
+}
+
+function makeSoftPollenTexture() {
+  if (typeof document === 'undefined') {
+    const t = new THREE.DataTexture(new Uint8Array([255, 240, 195, 255]), 1, 1);
+    t.needsUpdate = true;
+    return t;
+  }
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 28);
+  g.addColorStop(0.0, 'rgba(255, 250, 224, 1)');
+  g.addColorStop(0.45, 'rgba(255, 236, 176, 0.72)');
+  g.addColorStop(1.0, 'rgba(255, 226, 150, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /**
- * Generates a 1024x1024 hand-painted gouache meadow + stone pathway + central courtyard medallion.
+ * Fallback procedural/neutral floor canvas kept exported for utility compatibility.
  */
 export function makeGoldenMeadowFloor() {
-  const S = 1024;
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d');
-  const rand = makeRng(1707);
-
-  // 1. Rich warm sage-olive meadow wash
-  const baseGrad = ctx.createRadialGradient(S * 0.5, S * 0.5, S * 0.08, S * 0.5, S * 0.5, S * 0.72);
-  baseGrad.addColorStop(0.0, '#9db26e');
-  baseGrad.addColorStop(0.55, '#869e5d');
-  baseGrad.addColorStop(1.0, '#6c834c');
-  ctx.fillStyle = baseGrad;
-  ctx.fillRect(0, 0, S, S);
-
-  // 2. Watercolor / gouache painterly mottled washes across grass
-  const meadowTones = ['#9fb671', '#b4c278', '#738b52', '#8fa664', '#637846', '#c1c681'];
-  for (let i = 0; i < 420; i++) {
-    const x = rand() * S;
-    const y = rand() * S;
-    const col = meadowTones[Math.floor(rand() * meadowTones.length)];
-    paintBrushStroke(ctx, x, y, 42 + rand() * 88, 16 + rand() * 38, rand() * Math.PI, col, 0.10 + rand() * 0.14);
+  if (typeof document === 'undefined') {
+    const t = new THREE.DataTexture(new Uint8Array([146, 172, 108, 255]), 1, 1);
+    t.needsUpdate = true;
+    return t;
   }
+  return sharedTexLoader.load('/assets/painterly/terrain/meadow_grass.jpg');
+}
 
-  // 3. Organic Hand-Painted Flagstone Pathway running SW -> NE across the glade
-  const pathPts = [];
-  for (let i = 0; i <= 22; i++) {
-    const t = i / 22;
-    const px = S * (0.10 + t * 0.80) + Math.sin(t * Math.PI * 2.0) * 26;
-    const py = S * (0.90 - t * 0.80) + Math.cos(t * Math.PI * 1.5) * 20;
-    pathPts.push([px, py]);
-  }
-  // Soft worn earth & moss bed along the path
-  for (const [px, py] of pathPts) {
-    paintBrushStroke(ctx, px, py, 118, 86, -0.78, '#7a7549', 0.18);
-    paintBrushStroke(ctx, px, py, 86, 62, -0.78, '#958761', 0.22);
-  }
+/**
+ * Builds the multi-layer hand-painted terrain material for the 32x32 Golden Glade plaza.
+ */
+export function createGoldenTerrainMaterial(stage) {
+  const medallionTex = loadPainterlyAsset(stage, '/assets/painterly/terrain/courtyard_medallion.jpg', {
+    wrapS: THREE.ClampToEdgeWrapping,
+    wrapT: THREE.ClampToEdgeWrapping
+  });
+  const grassTex = loadPainterlyAsset(stage, '/assets/painterly/terrain/meadow_grass.jpg');
+  const stonePathTex = loadPainterlyAsset(stage, '/assets/painterly/terrain/mossy_stone_path.jpg');
+  const dirtTex = loadPainterlyAsset(stage, '/assets/painterly/terrain/worn_dirt_gravel.jpg');
+  const mossTex = loadPainterlyAsset(stage, '/assets/painterly/terrain/forest_moss.jpg');
 
-  // Spaced organic hand-painted flagstones (irregular stone shapes, never overlapping coin stacks)
-  const drawFlagstone = (cx, cy, rw, rh, ang, tone) => {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(ang);
-    const trace = (ox, oy) => {
-      ctx.beginPath();
-      const verts = 7;
-      for (let v = 0; v < verts; v++) {
-        const a = (v / verts) * Math.PI * 2;
-        const radScale = 0.82 + ((v * 37) % 10) * 0.025;
-        const vx = ox + Math.cos(a) * rw * radScale;
-        const vy = oy + Math.sin(a) * rh * radScale;
-        if (v === 0) ctx.moveTo(vx, vy);
-        else ctx.lineTo(vx, vy);
+  const mat = stage.track(new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    map: medallionTex,
+    roughness: 0.94,
+    metalness: 0.0,
+    envMapIntensity: 0.16
+  }));
+
+  mat.customProgramCacheKey = () => 'golden-glade-terrain-v2';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTexMedallion = { value: medallionTex };
+    shader.uniforms.uTexGrass = { value: grassTex };
+    shader.uniforms.uTexStonePath = { value: stonePathTex };
+    shader.uniforms.uTexDirt = { value: dirtTex };
+    shader.uniforms.uTexMoss = { value: mossTex };
+
+    shader.vertexShader =
+      `varying vec3 vTerrainWorldPos;\n` +
+      shader.vertexShader.replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>\n  vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+
+    shader.fragmentShader =
+      `
+      varying vec3 vTerrainWorldPos;
+      uniform sampler2D uTexMedallion;
+      uniform sampler2D uTexGrass;
+      uniform sampler2D uTexStonePath;
+      uniform sampler2D uTexDirt;
+      uniform sampler2D uTexMoss;
+
+      float gHash2(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
       }
-      ctx.closePath();
-    };
-    ctx.globalAlpha = 0.36;
-    ctx.fillStyle = '#4e4435';
-    trace(2.5, 3.5);
-    ctx.fill();
+      float gNoise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(gHash2(i), gHash2(i + vec2(1.0, 0.0)), f.x),
+          mix(gHash2(i + vec2(0.0, 1.0)), gHash2(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+      float gFbm(vec2 p) {
+        return gNoise2(p) * 0.56 + gNoise2(p * 2.13 + 3.7) * 0.29 + gNoise2(p * 4.41 - 1.9) * 0.15;
+      }
+      ` +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        /* glsl */`
+        vec2 wp = vTerrainWorldPos.xz;
+        float nMacro = gFbm(wp * 0.14);
+        float nDetail = gFbm(wp * 0.42 + 4.2);
 
-    ctx.globalAlpha = 0.90;
-    const g = ctx.createLinearGradient(-rw, -rh, rw, rh);
-    g.addColorStop(0, '#eadcbe');
-    g.addColorStop(0.55, tone);
-    g.addColorStop(1, '#ab9976');
-    ctx.fillStyle = g;
-    trace(0, 0);
-    ctx.fill();
+        // Two rotated/scaled reads eliminate visible repeat grid inside meadow_grass.jpg
+        vec2 uvGrassA = wp * 0.165;
+        vec2 uvGrassB = vec2(wp.x * 0.115 - wp.y * 0.095, wp.x * 0.095 + wp.y * 0.115) + vec2(0.37, 0.61);
+        vec3 colGrass = mix(
+          texture2D(uTexGrass, uvGrassA).rgb,
+          texture2D(uTexGrass, uvGrassB).rgb,
+          smoothstep(0.28, 0.72, nMacro)
+        );
 
-    ctx.globalAlpha = 0.38;
-    ctx.strokeStyle = '#635642';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.restore();
+        vec3 colMoss = texture2D(uTexMoss, wp * 0.19 + 0.13).rgb;
+        vec3 colDirt = texture2D(uTexDirt, wp * 0.21 - 0.27).rgb;
+        vec3 colStone = texture2D(uTexStonePath, wp * 0.24 + 0.08).rgb;
+
+        // Soft organic moss carpets woven into the bright meadow base
+        float mossPatch = smoothstep(0.47, 0.69, nDetail * 0.62 + nMacro * 0.38);
+        vec3 terrain = mix(colGrass * vec3(1.02, 1.04, 0.96), colMoss * vec3(1.03, 1.05, 0.98), mossPatch * 0.72);
+
+        // Gently winding SW <-> NE pathway (signed distance with organic bend)
+        float pathWave = sin((wp.x - wp.y) * 0.16) * 0.95 + (nDetail - 0.5) * 1.35;
+        float pathDist = abs((wp.x + wp.y) * 0.70710678 + pathWave);
+        float dirtMask = 1.0 - smoothstep(1.35, 2.55, pathDist);
+        float stoneMask = 1.0 - smoothstep(0.65, 1.58, pathDist + (nDetail - 0.5) * 0.55);
+
+        terrain = mix(terrain, colDirt, dirtMask * 0.78);
+        terrain = mix(terrain, colStone, stoneMask * 0.90);
+
+        // North-west sanctuary spur path toward (-7.2, -8.8)
+        float nwDist = length(wp - vec2(-4.4, -5.2));
+        float nwPathLine = abs((wp.x - wp.y * 0.85) * 0.72 + (nDetail - 0.5) * 0.75);
+        float nwMask = (1.0 - smoothstep(0.55, 1.35, nwPathLine)) * (1.0 - smoothstep(5.5, 9.8, nwDist));
+        terrain = mix(terrain, colStone * 1.04, nwMask * 0.76);
+
+        // Central carved limestone courtyard medallion (~10.4m diameter)
+        vec2 medUv = wp / 11.4 + 0.5;
+        vec3 colMed = texture2D(uTexMedallion, clamp(medUv, 0.02, 0.98)).rgb;
+        float rad = length(wp) + (nDetail - 0.5) * 1.15;
+        float medMask = (1.0 - smoothstep(3.85, 5.15, rad)) * step(abs(medUv.x - 0.5), 0.48) * step(abs(medUv.y - 0.5), 0.48);
+        terrain = mix(terrain, colMed, medMask);
+
+        // Soft watercolor corner vignette & sunlight variation without muddying whites
+        float sunDapple = mix(0.92, 1.07, nMacro);
+        float outerShade = 1.0 - smoothstep(12.2, 16.5, max(abs(wp.x), abs(wp.y))) * 0.14;
+        diffuseColor.rgb *= terrain * sunDapple * outerShade;
+        `
+      );
   };
 
-  for (let i = 0; i < pathPts.length; i++) {
-    const [px, py] = pathPts[i];
-    if (Math.hypot(px - S * 0.5, py - S * 0.5) < S * 0.22) continue;
-    const sideShift = (i % 2 === 0 ? -1 : 1) * (10 + rand() * 14);
-    const toneA = i % 3 === 0 ? '#d8c8a3' : '#cbb992';
-    drawFlagstone(px + sideShift * 0.6, py - sideShift * 0.6, 22 + rand() * 9, 16 + rand() * 7, -0.78 + (rand() - 0.5) * 0.5, toneA);
-    if (rand() > 0.35) {
-      drawFlagstone(px - sideShift * 1.1, py + sideShift * 1.1, 14 + rand() * 7, 11 + rand() * 6, rand() * Math.PI, '#c2af88');
-    }
-  }
-
-  // 4. Central Weathered Storybook Courtyard Ring (keeps duel silhouettes crystal clear!)
-  const cx = S * 0.5;
-  const cy = S * 0.5;
-  const ringWash = ctx.createRadialGradient(cx, cy, S * 0.04, cx, cy, S * 0.25);
-  ringWash.addColorStop(0.0, 'rgba(229, 215, 182, 0.96)');
-  ringWash.addColorStop(0.70, 'rgba(211, 194, 155, 0.92)');
-  ringWash.addColorStop(0.90, 'rgba(164, 155, 114, 0.72)');
-  ringWash.addColorStop(1.0, 'rgba(134, 158, 93, 0.0)');
-  ctx.fillStyle = ringWash;
-  ctx.beginPath();
-  ctx.arc(cx, cy, S * 0.255, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Concentric painted stone paver seams & subtle sun-compass motif
-  ctx.save();
-  ctx.translate(cx, cy);
-  for (const [rad, lw, col, alpha] of [
-    [S * 0.205, 5, '#7e6f56', 0.52],
-    [S * 0.195, 3, '#f2e6ca', 0.55],
-    [S * 0.125, 4, '#8a7a5f', 0.48],
-    [S * 0.068, 3, '#9a865f', 0.42]
-  ]) {
-    ctx.strokeStyle = col;
-    ctx.globalAlpha = alpha;
-    ctx.lineWidth = lw;
-    ctx.beginPath();
-    ctx.arc(0, 0, rad, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  // Radial stone joint lines
-  ctx.strokeStyle = '#7b6b52';
-  ctx.globalAlpha = 0.36;
-  ctx.lineWidth = 2.5;
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const inner = i % 2 === 0 ? S * 0.068 : S * 0.125;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
-    ctx.lineTo(Math.cos(a) * S * 0.205, Math.sin(a) * S * 0.205);
-    ctx.stroke();
-  }
-  // Moss crevices encroaching gently on outer ring
-  for (let i = 0; i < 28; i++) {
-    const a = rand() * Math.PI * 2;
-    const d = S * (0.19 + rand() * 0.06);
-    paintBrushStroke(ctx, Math.cos(a) * d, Math.sin(a) * d, 24 + rand() * 34, 12 + rand() * 18, a, '#789251', 0.38);
-  }
-  ctx.restore();
-
-  // 5. Fine grass blade flecks & clover dots in outer meadow
-  for (let i = 0; i < 1600; i++) {
-    const x = rand() * S;
-    const y = rand() * S;
-    if (Math.hypot(x - cx, y - cy) < S * 0.19) continue;
-    ctx.globalAlpha = 0.14 + rand() * 0.18;
-    ctx.fillStyle = rand() > 0.45 ? '#b9ca7c' : '#5f7742';
-    ctx.fillRect(x, y, 2 + rand() * 4, 1.5 + rand() * 2.5);
-  }
-  ctx.globalAlpha = 1;
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
+  return mat;
 }
 
-function makeSoftLeafTexture() {
-  const S = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(S * 0.5, S * 0.45, S * 0.05, S * 0.5, S * 0.5, S * 0.48);
-  grad.addColorStop(0.0, 'rgba(255,255,255,0.96)');
-  grad.addColorStop(0.65, 'rgba(255,255,255,0.75)');
-  grad.addColorStop(1.0, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, S, S);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createCrossedGrassGeometry() {
-  // Two crossed, gently curved blades per tuft (only 12 triangles per tuft!)
-  const positions = [];
-  const normals = [];
-  const uvs = [];
-  const indices = [];
-  let vBase = 0;
-
-  for (const yaw of [0, Math.PI / 2.2]) {
-    const cos = Math.cos(yaw);
-    const sin = Math.sin(yaw);
-    const bend = 0.09;
-    const pts = [
-      [-0.08, 0.0, 0.0, 0, 0],
-      [0.08, 0.0, 0.0, 1, 0],
-      [-0.055, 0.22, bend * 0.35, 0, 0.55],
-      [0.055, 0.22, bend * 0.35, 1, 0.55],
-      [0.0, 0.46, bend, 0.5, 1.0]
-    ];
-    for (const [lx, ly, lz, u, v] of pts) {
-      positions.push(lx * cos - lz * sin, ly, lx * sin + lz * cos);
-      normals.push(0, 1, 0);
-      uvs.push(u, v);
-    }
-    indices.push(
-      vBase + 0, vBase + 1, vBase + 2,
-      vBase + 1, vBase + 3, vBase + 2,
-      vBase + 2, vBase + 3, vBase + 4
-    );
-    vBase += 5;
+/**
+ * Creates a single quad card mapped to one cell in a 2x2 texture atlas.
+ */
+function createAtlasCardGeometry(col, row, width, height, bend = 0.08, crownDir = null) {
+  const geo = new THREE.PlaneGeometry(width, height, 2, 2);
+  const uv = geo.attributes.uv;
+  const u0 = col * 0.5 + 0.012;
+  const u1 = col * 0.5 + 0.488;
+  const v0 = (1 - row) * 0.5 + 0.012;
+  const v1 = (1 - row) * 0.5 + 0.488;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    uv.setXY(i, u0 + u * (u1 - u0), v0 + v * (v1 - v0));
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
+
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const nx = px / (width * 0.5);
+    const ny = py / (height * 0.5);
+    const zCurve = -bend * (nx * nx * 0.65 + ny * ny * 0.45);
+    pos.setZ(i, zCurve);
+    if (crownDir) {
+      const n = new THREE.Vector3(crownDir.x + px * 0.25, crownDir.y + py * 0.35 + 0.45, crownDir.z + 0.25).normalize();
+      norm.setXYZ(i, n.x, n.y, n.z);
+    }
+  }
+  if (!crownDir) geo.computeVertexNormals();
   return geo;
 }
 
-function createPainterlyTree(stage, x, y, z, scale, seed) {
+/**
+ * Tapered curved bark trunk + multi-card alpha-cutout broadleaf foliage cluster tree.
+ */
+function createPainterlyTree(stage, sharedAssets, x, y, z, scale, seed) {
   const rand = makeRng(seed);
   const group = new THREE.Group();
   group.position.set(x, y, z);
   group.scale.setScalar(scale);
 
-  // Soft contact shadow underneath tree
+  // Soft ground contact shadow
   const shMat = stage.track(new THREE.MeshBasicMaterial({
-    map: makeShadowTexture(),
-    color: '#4b4537',
+    map: stage.track(makeShadowTexture()),
+    color: '#46523e',
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.58,
     depthWrite: false
   }));
-  const shadowDisc = new THREE.Mesh(stage.track(new THREE.PlaneGeometry(3.4, 3.4)), shMat);
+  const shadowDisc = new THREE.Mesh(stage.track(new THREE.PlaneGeometry(3.8, 3.8)), shMat);
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.y = 0.03;
+  shadowDisc.position.y = 0.025;
   group.add(shadowDisc);
 
-  // Organic curved trunk + root flare
-  const barkMat = stage.track(new THREE.MeshStandardMaterial({
-    color: '#795a42',
-    roughness: 0.92,
-    metalness: 0.0
-  }));
-  const trunk = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.16, 0.34, 1.85, 8)), barkMat);
-  trunk.position.y = 0.92;
-  trunk.rotation.z = (rand() - 0.5) * 0.08;
+  // Organic curved oak trunk built along CatmullRom path + flared root collar
+  const leanX = (rand() - 0.5) * 0.32;
+  const leanZ = (rand() - 0.5) * 0.28;
+  const trunkCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.05, 0),
+    new THREE.Vector3(leanX * 0.35, 0.72, leanZ * 0.35),
+    new THREE.Vector3(leanX * 0.85, 1.48, leanZ * 0.85),
+    new THREE.Vector3(leanX * 1.1, 2.25, leanZ * 1.1)
+  ]);
+  const trunkGeo = stage.track(new THREE.TubeGeometry(trunkCurve, 10, 0.28, 9, false));
+  // Taper radius smoothly from flared roots to upper crown junction
+  const tPos = trunkGeo.attributes.position;
+  const tCol = new Float32Array(tPos.count * 3);
+  const rootDark = new THREE.Color('#8e937c');
+  const barkTop = new THREE.Color('#ffffff');
+  const tmpC = new THREE.Color();
+  for (let i = 0; i < tPos.count; i++) {
+    const py = tPos.getY(i);
+    const t = Math.max(0, Math.min(1, py / 2.25));
+    const center = trunkCurve.getPointAt(t);
+    const taper = 1.24 - t * 0.62;
+    const vx = center.x + (tPos.getX(i) - center.x) * taper;
+    const vz = center.z + (tPos.getZ(i) - center.z) * taper;
+    tPos.setXYZ(i, vx, py, vz);
+    tmpC.copy(rootDark).lerp(barkTop, Math.min(1, t * 1.5));
+    tCol[i * 3] = tmpC.r;
+    tCol[i * 3 + 1] = tmpC.g;
+    tCol[i * 3 + 2] = tmpC.b;
+  }
+  trunkGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 3));
+  trunkGeo.computeVertexNormals();
+
+  const trunk = new THREE.Mesh(trunkGeo, sharedAssets.barkMat);
   trunk.castShadow = true;
   trunk.receiveShadow = true;
   group.add(trunk);
 
-  // Secondary branch fork
-  const branch = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.08, 0.14, 0.95, 6)), barkMat);
-  branch.position.set(0.24, 1.55, 0.08);
-  branch.rotation.z = -0.58;
-  branch.castShadow = true;
-  group.add(branch);
+  // Two sculpted boughs branching into the foliage crown
+  const boughConfigs = [
+    [new THREE.Vector3(leanX * 0.75, 1.38, leanZ * 0.75), new THREE.Vector3(leanX + 0.56, 2.02, leanZ + 0.22), 0.13],
+    [new THREE.Vector3(leanX * 0.85, 1.54, leanZ * 0.85), new THREE.Vector3(leanX - 0.54, 2.15, leanZ - 0.26), 0.11]
+  ];
+  for (const [p0, p1, rad] of boughConfigs) {
+    const mid = p0.clone().lerp(p1, 0.5).add(new THREE.Vector3(0, 0.14, 0));
+    const bGeo = stage.track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([p0, mid, p1]), 6, rad, 7, false));
+    const bPos = bGeo.attributes.position;
+    for (let i = 0; i < bPos.count; i++) {
+      const dist = bPos.getY(i) - p0.y;
+      const f = Math.max(0.4, 1.0 - dist * 0.45);
+      const cx = p0.x + (p1.x - p0.x) * (1 - f);
+      const cz = p0.z + (p1.z - p0.z) * (1 - f);
+      bPos.setX(i, cx + (bPos.getX(i) - cx) * (0.6 + 0.4 * f));
+      bPos.setZ(i, cz + (bPos.getZ(i) - cz) * (0.6 + 0.4 * f));
+    }
+    bGeo.computeVertexNormals();
+    const bough = new THREE.Mesh(bGeo, sharedAssets.barkMat);
+    bough.castShadow = true;
+    bough.receiveShadow = true;
+    group.add(bough);
+  }
 
-  // Multi-sphere soft storybook foliage canopy (warm sunlit top + cool sage lower puffs)
+  // Layered Illustrated Canopy: 28 intersected alpha-cutout painted broadleaf cluster cards
   const canopyGroup = new THREE.Group();
-  canopyGroup.position.y = 2.05;
+  canopyGroup.position.set(leanX * 0.95, 2.48, leanZ * 0.95);
   group.add(canopyGroup);
 
-  const canopyPuffs = [
-    [0, 0.35, 0, 1.05, '#6b9449'],
-    [-0.65, 0.02, 0.25, 0.78, '#587f3e'],
-    [0.68, 0.08, -0.18, 0.76, '#769f51'],
-    [0.12, 0.12, 0.62, 0.72, '#648b44'],
-    [-0.18, 0.15, -0.58, 0.74, '#507539'],
-    [0.05, 0.85, 0.04, 0.68, '#8cb35b']
+  const layerRings = [
+    { y: -0.28, r: 0.78, count: 8, scaleW: 1.55, scaleH: 1.32, tint: '#cdd8b0' },
+    { y: 0.18, r: 0.92, count: 10, scaleW: 1.65, scaleH: 1.42, tint: '#eef2d8' },
+    { y: 0.66, r: 0.56, count: 7, scaleW: 1.48, scaleH: 1.28, tint: '#fff9e6' },
+    { y: 1.02, r: 0.18, count: 3, scaleW: 1.32, scaleH: 1.15, tint: '#fffceb' }
   ];
-  for (const [cx, cy, cz, cr, hex] of canopyPuffs) {
-    const geo = stage.track(new THREE.IcosahedronGeometry(cr, 2));
-    // Soft vertex color gradient from cool moss base to warm sunlit crown
-    const pos = geo.attributes.position;
-    const cols = new Float32Array(pos.count * 3);
-    const baseC = new THREE.Color(hex);
-    const lowC = baseC.clone().multiplyScalar(0.64).lerp(new THREE.Color('#3b5a4d'), 0.30);
-    const hiC = baseC.clone().lerp(new THREE.Color('#ced88a'), 0.28);
-    const tmp = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const ny = (pos.getY(i) / cr) * 0.5 + 0.5;
-      tmp.copy(lowC).lerp(hiC, ny);
-      cols[i * 3] = tmp.r;
-      cols[i * 3 + 1] = tmp.g;
-      cols[i * 3 + 2] = tmp.b;
+
+  let cardIndex = 0;
+  for (const ring of layerRings) {
+    for (let i = 0; i < ring.count; i++) {
+      const a = (i / ring.count) * Math.PI * 2 + rand() * 0.55 + ring.y;
+      const dist = ring.r * (0.72 + rand() * 0.42);
+      const px = Math.cos(a) * dist;
+      const pz = Math.sin(a) * dist;
+      const py = ring.y + (rand() - 0.5) * 0.24;
+
+      const cellCol = (cardIndex + i) % 2;
+      const cellRow = Math.floor(((cardIndex + i) % 4) / 2);
+      const crownDir = new THREE.Vector3(px, Math.max(0.25, py + 0.55), pz).normalize();
+      const cardGeo = stage.track(createAtlasCardGeometry(
+        cellCol,
+        cellRow,
+        ring.scaleW * (0.88 + rand() * 0.26),
+        ring.scaleH * (0.88 + rand() * 0.26),
+        0.16,
+        crownDir
+      ));
+
+      const cardMat = sharedAssets.canopyMaterials[(cardIndex++) % sharedAssets.canopyMaterials.length];
+      const mesh = new THREE.Mesh(cardGeo, cardMat);
+      mesh.position.set(px, py, pz);
+      // Orient card outward from crown center with playful storybook tilt toward sun & viewer
+      mesh.lookAt(px * 2.1, py + 0.65, pz * 2.1);
+      mesh.rotateZ((rand() - 0.5) * 0.65);
+      mesh.rotateX((rand() - 0.5) * 0.35);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.customDepthMaterial = sharedAssets.canopyDepthMat;
+      canopyGroup.add(mesh);
     }
-    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    const mat = stage.track(new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.96,
-      metalness: 0.0,
-      envMapIntensity: 0.08
-    }));
-    const puff = new THREE.Mesh(geo, mat);
-    puff.position.set(cx, cy, cz);
-    puff.scale.set(1.06, 0.86, 1.04);
-    puff.castShadow = true;
-    puff.receiveShadow = true;
-    canopyGroup.add(puff);
   }
 
   return { group, canopyGroup, phase: rand() * Math.PI * 2 };
 }
 
-function createMossyBoulder(stage, x, y, z, sx, sy, sz, seed) {
+/**
+ * Sculpted flat-seated mossy granite boulder using FBM chiseled planes (non-spherical).
+ */
+function createMossyBoulder(stage, rockMat, x, y, z, sx, sy, sz, seed) {
   const rand = makeRng(seed);
-  const geo = stage.track(new THREE.DodecahedronGeometry(0.65, 1));
+  const geo = stage.track(new THREE.IcosahedronGeometry(0.68, 2));
   const pos = geo.attributes.position;
-  const cols = new Float32Array(pos.count * 3);
-  const stoneC = new THREE.Color('#9e9584');
-  const shadeC = new THREE.Color('#6b665d');
-  const mossC = new THREE.Color('#779656');
-  const tmp = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i);
-    const vy = pos.getY(i);
-    const vz = pos.getZ(i);
-    const jitter = 0.88 + rand() * 0.22;
-    pos.setXYZ(i, vx * jitter, vy * jitter, vz * jitter);
-    const up = Math.max(0, Math.min(1, vy * 0.9 + 0.45));
-    tmp.copy(shadeC).lerp(stoneC, up);
-    if (vy > 0.15) tmp.lerp(mossC, (vy - 0.15) * 0.95);
-    cols[i * 3] = tmp.r;
-    cols[i * 3 + 1] = tmp.g;
-    cols[i * 3 + 2] = tmp.b;
+    let vx = pos.getX(i);
+    let vy = pos.getY(i);
+    let vz = pos.getZ(i);
+    const n = fbm2(vx * 3.1 + seed * 0.7, vz * 3.1 - vy * 2.2);
+    const facet = 0.78 + n * 0.44;
+    vx *= facet;
+    vz *= facet * (0.88 + (vx * 0.22));
+    // Flatten underside so stones ground naturally into the soil
+    vy = vy < -0.15 ? -0.15 + (vy + 0.15) * 0.28 : vy * (0.85 + n * 0.28);
+    pos.setXYZ(i, vx, vy, vz);
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   geo.computeVertexNormals();
 
-  const mat = stage.track(new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.0
-  }));
-  const rock = new THREE.Mesh(geo, mat);
-  rock.position.set(x, y + sy * 0.32, z);
+  const rock = new THREE.Mesh(geo, rockMat);
+  rock.position.set(x, y + sy * 0.16, z);
   rock.scale.set(sx, sy, sz);
   rock.rotation.y = rand() * Math.PI * 2;
   rock.castShadow = true;
@@ -370,75 +398,98 @@ function createMossyBoulder(stage, x, y, z, sx, sy, sz, seed) {
   return rock;
 }
 
-function createSanctuaryArchway(stage, x, y, z) {
+/**
+ * Builds carved stone arch using multiple radial wedge voussoirs, fluted pilasters, and trailing ivy.
+ */
+function createSanctuaryArchway(stage, stoneMat, trimStoneMat, ivyMat, x, y, z) {
   const archGroup = new THREE.Group();
   archGroup.position.set(x, y, z);
   archGroup.rotation.y = Math.PI * 0.22;
 
-  const stoneMat = stage.track(new THREE.MeshStandardMaterial({ color: '#d8cbb0', roughness: 0.88, metalness: 0.02 }));
-  const stoneDarkMat = stage.track(new THREE.MeshStandardMaterial({ color: '#a89b82', roughness: 0.92, metalness: 0.0 }));
-  const mossMat = stage.track(new THREE.MeshStandardMaterial({ color: '#749854', roughness: 0.90, metalness: 0.0 }));
+  const ironMat = stage.track(new THREE.MeshStandardMaterial({ color: '#453c3d', roughness: 0.65, metalness: 0.28 }));
 
-  // Stepped stone plinth
-  const plinth = new THREE.Mesh(stage.track(new THREE.BoxGeometry(3.8, 0.26, 1.35)), stoneDarkMat);
-  plinth.position.y = 0.13;
-  plinth.castShadow = true;
-  plinth.receiveShadow = true;
-  archGroup.add(plinth);
+  // Tiered stepped stone plinth
+  const plinthA = new THREE.Mesh(stage.track(new THREE.BoxGeometry(4.1, 0.22, 1.48)), trimStoneMat);
+  plinthA.position.y = 0.11;
+  const plinthB = new THREE.Mesh(stage.track(new THREE.BoxGeometry(3.65, 0.18, 1.24)), stoneMat);
+  plinthB.position.y = 0.30;
+  for (const m of [plinthA, plinthB]) {
+    m.castShadow = true;
+    m.receiveShadow = true;
+    archGroup.add(m);
+  }
 
-  // Twin weathered columns
+  // Twin carved pilasters with chamfered pedestals, octagonal shafts, & molded capitals
   for (const sx of [-1.28, 1.28]) {
-    const base = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.62, 0.30, 0.62)), stoneDarkMat);
-    base.position.set(sx, 0.41, 0);
-    const col = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.22, 0.26, 2.25, 10)), stoneMat);
-    col.position.set(sx, 1.68, 0);
-    const cap = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.58, 0.24, 0.58)), stoneDarkMat);
-    cap.position.set(sx, 2.92, 0);
-    for (const m of [base, col, cap]) {
+    const pedBase = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.76, 0.26, 0.76)), trimStoneMat);
+    pedBase.position.set(sx, 0.52, 0);
+    const shaft = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.24, 0.28, 2.25, 8)), stoneMat);
+    shaft.position.set(sx, 1.78, 0);
+    const ringNeck = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.32, 0.26, 0.12, 8)), trimStoneMat);
+    ringNeck.position.set(sx, 2.90, 0);
+    const cap = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.68, 0.22, 0.68)), trimStoneMat);
+    cap.position.set(sx, 3.06, 0);
+    for (const m of [pedBase, shaft, ringNeck, cap]) {
       m.castShadow = true;
       m.receiveShadow = true;
       archGroup.add(m);
     }
   }
 
-  // Curved keystone arch lintel
-  const lintel = new THREE.Mesh(stage.track(new THREE.TorusGeometry(1.28, 0.22, 8, 18, Math.PI)), stoneMat);
-  lintel.position.set(0, 2.95, 0);
-  lintel.castShadow = true;
-  lintel.receiveShadow = true;
-  archGroup.add(lintel);
-
-  // Keystone emblem & mossy vine drape
-  const keystone = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.42, 0.56, 0.52)), stoneDarkMat);
-  keystone.position.set(0, 4.24, 0);
-  keystone.castShadow = true;
-  archGroup.add(keystone);
-
-  for (const [mx, my, mz, mr] of [[-0.95, 3.62, 0.14, 0.24], [-0.55, 3.98, 0.16, 0.20], [1.05, 3.30, -0.12, 0.22], [1.22, 2.65, 0.18, 0.18]]) {
-    const vine = new THREE.Mesh(stage.track(new THREE.IcosahedronGeometry(mr, 1)), mossMat);
-    vine.position.set(mx, my, mz);
-    vine.castShadow = true;
-    archGroup.add(vine);
+  // Multi-voussoir carved stone arch (9 weathered stone wedges around semicircle)
+  const archR = 1.28;
+  const centerY = 3.16;
+  const numStones = 9;
+  for (let i = 0; i < numStones; i++) {
+    const ang = ((i + 0.5) / numStones) * Math.PI;
+    const isKey = i === Math.floor(numStones / 2);
+    const w = isKey ? 0.50 : 0.42;
+    const h = isKey ? 0.56 : 0.42;
+    const d = isKey ? 0.62 : 0.52 + (i % 2) * 0.04;
+    const wedge = new THREE.Mesh(
+      stage.track(new THREE.BoxGeometry(w, h, d)),
+      isKey ? trimStoneMat : stoneMat
+    );
+    wedge.position.set(Math.cos(ang) * archR, centerY + Math.sin(ang) * archR, 0);
+    wedge.rotation.z = ang - Math.PI / 2;
+    wedge.castShadow = true;
+    wedge.receiveShadow = true;
+    archGroup.add(wedge);
   }
 
-  // Hanging wrought-iron amber lantern
-  const ironMat = stage.track(new THREE.MeshStandardMaterial({ color: '#453b38', roughness: 0.72, metalness: 0.25 }));
+  // Draped hand-painted trailing ivy & moss cards (atlas quadrant col=1, row=1)
+  const ivySpots = [
+    [-1.12, 3.35, 0.34, 0.12, 0.72],
+    [-0.78, 3.92, 0.32, -0.25, 0.65],
+    [0.92, 3.72, -0.32, 0.18, 0.68],
+    [1.18, 2.75, 0.32, -0.14, 0.70]
+  ];
+  const ivyGeo = stage.track(createAtlasCardGeometry(1, 1, 0.95, 1.05, 0.06));
+  for (const [ix, iy, iz, ry, sc] of ivySpots) {
+    const ivy = new THREE.Mesh(ivyGeo, ivyMat);
+    ivy.position.set(ix, iy, iz);
+    ivy.rotation.y = ry + (iz < 0 ? Math.PI : 0);
+    ivy.scale.setScalar(sc);
+    ivy.castShadow = true;
+    archGroup.add(ivy);
+  }
+
+  // Hanging wrought-iron amber lantern (warm soft core, no excessive bloom blowout)
   const lanternPivot = new THREE.Group();
-  lanternPivot.position.set(0, 3.92, 0);
+  lanternPivot.position.set(0, 4.10, 0);
   const chain = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.02, 0.02, 0.55, 6)), ironMat);
   chain.position.y = -0.28;
-  const housing = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.14, 0.11, 0.28, 6)), ironMat);
+  const housing = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.15, 0.11, 0.28, 6)), ironMat);
   housing.position.y = -0.62;
   const amberCore = new THREE.Mesh(
-    stage.track(new THREE.SphereGeometry(0.095, 10, 8)),
-    stage.track(new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffcb77').multiplyScalar(1.45) }))
+    stage.track(new THREE.OctahedronGeometry(0.095, 1)),
+    stage.track(new THREE.MeshBasicMaterial({ color: '#ffcb74' }))
   );
   amberCore.position.y = -0.62;
   lanternPivot.add(chain, housing, amberCore);
   archGroup.add(lanternPivot);
 
-  // Subtle warm local lantern fill light (low intensity, no harsh hot spot)
-  const lanternLight = new THREE.PointLight('#ffca7a', 2.4, 9, 2);
+  const lanternLight = new THREE.PointLight('#ffca7a', 2.0, 9.5, 2);
   lanternLight.position.set(0, 3.2, 0.2);
   archGroup.add(lanternLight);
 
@@ -454,211 +505,351 @@ export function buildGoldenGladeProps(stage) {
     grassUniforms: {
       uTime: { value: 0 },
       uWindIntensity: { value: 1.0 },
-      uGrassColorA: { value: new THREE.Color('#5f7d40') },
-      uGrassColorB: { value: new THREE.Color('#9db360') }
+      uGrassColorA: { value: new THREE.Color('#7fa852') },
+      uGrassColorB: { value: new THREE.Color('#cde089') }
     },
     propGroups: [],
     treeCanopies: [],
     lanternPivot: null,
     ambientPoints: null,
     ambientBasePos: null,
-    ambientCount: 120,
+    ambientCount: 72,
     windIntensity: 1.0
   };
 
-  // 1. Low Weathered Stone Garden Lantern Posts & Stepping Curbs along path edges (never obstructing combat)
-  const postStoneMat = stage.track(new THREE.MeshStandardMaterial({ color: '#c4b698', roughness: 0.94, metalness: 0.0, envMapIntensity: 0.1 }));
-  const lanternGlowMat = stage.track(new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd380').multiplyScalar(1.3) }));
-  const stonePostSpecs = [[-9.8, 7.6], [7.8, -9.8]];
-  for (const [lx, lz] of stonePostSpecs) {
+  // Load hand-painted prop & foliage atlases
+  const canopyTex = loadPainterlyAsset(stage, '/assets/painterly/foliage/canopy_clusters.png', { flipY: true });
+  const vegTex = loadPainterlyAsset(stage, '/assets/painterly/foliage/vegetation_cards.png', { flipY: true });
+  const barkTex = loadPainterlyAsset(stage, '/assets/painterly/props/tree_bark.jpg');
+  barkTex.repeat.set(1.6, 2.4);
+  const boulderTex = loadPainterlyAsset(stage, '/assets/painterly/props/mossy_boulder.jpg');
+  const stoneTex = loadPainterlyAsset(stage, '/assets/painterly/props/sanctuary_stone.jpg');
+  stoneTex.repeat.set(1.2, 1.2);
+
+  const barkMat = stage.track(new THREE.MeshStandardMaterial({
+    map: barkTex,
+    vertexColors: true,
+    roughness: 0.94,
+    metalness: 0.0,
+    envMapIntensity: 0.14
+  }));
+
+  const rockMat = stage.track(new THREE.MeshStandardMaterial({
+    map: boulderTex,
+    color: '#ebe7de',
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.16
+  }));
+
+  const stoneMat = stage.track(new THREE.MeshStandardMaterial({
+    map: stoneTex,
+    color: '#faf6ec',
+    roughness: 0.88,
+    metalness: 0.0,
+    envMapIntensity: 0.18
+  }));
+  const trimStoneMat = stage.track(new THREE.MeshStandardMaterial({
+    map: stoneTex,
+    color: '#dfd8c8',
+    roughness: 0.90,
+    metalness: 0.0,
+    envMapIntensity: 0.16
+  }));
+
+  // Alpha-cutout depth material for dappled painted leaf cast shadows
+  const canopyDepthMat = stage.track(new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+    map: canopyTex,
+    alphaTest: 0.42
+  }));
+
+  // 3 softly varied foliage canopy materials (warm crown, lush mid, cool under-shade)
+  const canopyMaterials = ['#f7f8e8', '#e6eed8', '#ccd9c4'].map((tint, idx) => {
+    const m = stage.track(new THREE.MeshStandardMaterial({
+      map: canopyTex,
+      color: tint,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.14
+    }));
+    m.customProgramCacheKey = () => `golden-canopy-sway-${idx}`;
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = controller.grassUniforms.uTime;
+      shader.uniforms.uWindIntensity = controller.grassUniforms.uWindIntensity;
+      shader.vertexShader =
+        `uniform float uTime;\nuniform float uWindIntensity;\n` +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vec3 wpC = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           float sw = sin(uTime * 1.35 + wpC.x * 0.7 + wpC.z * 0.5) * 0.055 * uWindIntensity;
+           transformed.x += sw * (uv.y);
+           transformed.z += sw * 0.45 * (uv.y);`
+        );
+    };
+    return m;
+  });
+
+  const ivyMat = stage.track(new THREE.MeshStandardMaterial({
+    map: vegTex,
+    color: '#eff3e2',
+    alphaTest: 0.40,
+    side: THREE.DoubleSide,
+    roughness: 0.90,
+    metalness: 0.0,
+    envMapIntensity: 0.15
+  }));
+
+  // 1. Sculpted Stone Garden Lanterns near pathway entries
+  const lanternGlowMat = stage.track(new THREE.MeshBasicMaterial({ color: '#ffd37d' }));
+  for (const [lx, lz] of [[-9.8, 7.6], [7.8, -9.8]]) {
     const post = new THREE.Group();
     post.position.set(lx, 0, lz);
-    const base = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.46, 0.24, 0.46)), postStoneMat);
-    base.position.y = 0.12;
-    const shaft = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.28, 0.52, 0.28)), postStoneMat);
+    const base = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.56, 0.22, 0.56)), trimStoneMat);
+    base.position.y = 0.11;
+    const shaft = new THREE.Mesh(stage.track(new THREE.CylinderGeometry(0.15, 0.20, 0.56, 8)), stoneMat);
     shaft.position.y = 0.50;
-    const glow = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.20, 0.18, 0.20)), lanternGlowMat);
-    glow.position.y = 0.85;
-    const cap = new THREE.Mesh(stage.track(new THREE.ConeGeometry(0.36, 0.24, 4)), postStoneMat);
-    cap.rotation.y = Math.PI / 4;
-    cap.position.y = 1.04;
-    for (const m of [base, shaft, cap]) {
+    const tray = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.42, 0.10, 0.42)), trimStoneMat);
+    tray.position.y = 0.80;
+    const glow = new THREE.Mesh(stage.track(new THREE.BoxGeometry(0.22, 0.18, 0.22)), lanternGlowMat);
+    glow.position.y = 0.94;
+    const roof = new THREE.Mesh(stage.track(new THREE.ConeGeometry(0.44, 0.26, 4)), trimStoneMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 1.15;
+    for (const m of [base, shaft, tray, roof]) {
       m.castShadow = true;
       m.receiveShadow = true;
     }
-    post.add(base, shaft, glow, cap);
+    post.add(base, shaft, tray, glow, roof);
     stage.group.add(post);
     controller.propGroups.push(post);
   }
 
-  // 2. Instanced Wind-Swaying Painterly Grass Tufts (matte gouache, kept off stone ring, path & tree trunks)
-  const grassCount = 1650;
-  controller.baseGrassCount = 1100;
-  controller.maxGrassCount = grassCount;
-  const grassGeo = stage.track(createCrossedGrassGeometry());
-  const grassMat = stage.track(new THREE.MeshStandardMaterial({
-    color: '#ffffff',
-    roughness: 1.0,
-    metalness: 0.0,
-    envMapIntensity: 0.05,
-    side: THREE.DoubleSide
-  }));
-  grassMat.customProgramCacheKey = () => 'golden-glade-grass-v2';
-  grassMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = controller.grassUniforms.uTime;
-    shader.uniforms.uWindIntensity = controller.grassUniforms.uWindIntensity;
-    shader.uniforms.uGrassColorA = controller.grassUniforms.uGrassColorA;
-    shader.uniforms.uGrassColorB = controller.grassUniforms.uGrassColorB;
-
-    shader.vertexShader =
-      `varying float vBladeH;\nvarying float vBladeSeed;\nuniform float uTime;\nuniform float uWindIntensity;\n` +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        /* glsl */`
-        #include <begin_vertex>
-        vBladeH = clamp(uv.y, 0.0, 1.0);
-        vec3 instOrigin = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-        vBladeSeed = fract(sin(dot(instOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453);
-        float swayPhase = uTime * (1.8 + vBladeSeed * 0.8) + instOrigin.x * 0.45 + instOrigin.z * 0.38;
-        float sway = sin(swayPhase) * 0.10 * uWindIntensity * vBladeH * vBladeH;
-        transformed.x += sway;
-        transformed.z += sway * 0.55;
-        `
-      );
-    shader.fragmentShader =
-      `varying float vBladeH;\nvarying float vBladeSeed;\nuniform vec3 uGrassColorA;\nuniform vec3 uGrassColorB;\n` +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        /* glsl */`
-        #include <color_fragment>
-        vec3 baseGrass = mix(uGrassColorA * 0.78, uGrassColorB * 0.96, vBladeH);
-        vec3 tipWarm = mix(baseGrass, baseGrass * vec3(1.06, 1.02, 0.86), vBladeSeed * 0.38);
-        diffuseColor.rgb *= tipWarm;
-        `
-      );
-  };
-
+  // 2. Perimeter Broadleaf Trees (leaves crisp, natural cluster framing)
   const treeSpecs = [
-    [-13.2, 0, -12.8, 1.12, 101],
-    [-13.8, 0, -4.5, 0.92, 102],
-    [-3.8, 0, -13.6, 0.98, 103],
-    [13.0, 0, -12.6, 1.05, 104],
-    [-12.8, 0, 12.6, 0.88, 105]
+    [-13.2, 0, -12.8, 1.14, 101],
+    [-13.8, 0, -4.5, 0.94, 102],
+    [-3.8, 0, -13.6, 1.00, 103],
+    [13.0, 0, -12.6, 1.06, 104],
+    [-12.8, 0, 12.6, 0.92, 105]
   ];
-
-  const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
-  grassInst.receiveShadow = true;
-  const rand = makeRng(2026);
-  const dummy = new THREE.Object3D();
-  const flowerCoords = [];
-  let gi = 0;
-  for (let attempt = 0; attempt < 5000 && gi < grassCount; attempt++) {
-    const x = -15.4 + rand() * 30.8;
-    const z = -15.4 + rand() * 30.8;
-    const distCenter = Math.hypot(x, z);
-    // Keep central stone arena ring open & readable for melee combat
-    if (distCenter < 7.6) continue;
-    // Keep stepping-stone diagonal corridor clean
-    const diagDist = Math.abs(x + z) * Math.SQRT1_2;
-    if (diagDist < 2.35) continue;
-    // Keep away from tree bases & archway plinth
-    if (treeSpecs.some(([tx, , tz]) => Math.hypot(x - tx, z - tz) < 1.35)) continue;
-    if (Math.hypot(x + 7.2, z + 8.8) < 2.2) continue;
-
-    dummy.position.set(x, 0.0, z);
-    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    const sc = 0.75 + rand() * 0.72;
-    dummy.scale.set(sc * 1.25, sc * (0.72 + rand() * 0.35), sc * 1.25);
-    dummy.updateMatrix();
-    grassInst.setMatrixAt(gi++, dummy.matrix);
-
-    if (flowerCoords.length < 130 && rand() < 0.14) {
-      flowerCoords.push([x + (rand() - 0.5) * 0.22, 0.20 * sc, z + (rand() - 0.5) * 0.22, sc]);
-    }
-  }
-  grassInst.count = gi;
-  controller.maxGrassCount = gi;
-  grassInst.instanceMatrix.needsUpdate = true;
-  stage.group.add(grassInst);
-  controller.grassInst = grassInst;
-  controller.propGroups.push(grassInst);
-
-  // 3. Instanced Wildflowers (cream, buttercup, soft lavender)
-  const flowerGeo = stage.track(new THREE.IcosahedronGeometry(0.085, 0));
-  const flowerMat = stage.track(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0.0 }));
-  const flowerCount = flowerCoords.length;
-  controller.maxFlowerCount = flowerCount;
-  const flowerInst = new THREE.InstancedMesh(flowerGeo, flowerMat, Math.max(1, flowerCount));
-  const flowerColors = [new THREE.Color('#fff4c2'), new THREE.Color('#ffd970'), new THREE.Color('#e3ccf5')];
-  for (let i = 0; i < flowerCount; i++) {
-    const [fx, fy, fz, fs] = flowerCoords[i];
-    dummy.position.set(fx, fy, fz);
-    dummy.rotation.set(0, rand() * Math.PI, 0);
-    dummy.scale.setScalar(fs);
-    dummy.updateMatrix();
-    flowerInst.setMatrixAt(i, dummy.matrix);
-    flowerInst.setColorAt(i, flowerColors[i % flowerColors.length]);
-  }
-  flowerInst.count = flowerCount;
-  flowerInst.instanceMatrix.needsUpdate = true;
-  if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
-  stage.group.add(flowerInst);
-  controller.flowerInst = flowerInst;
-  controller.propGroups.push(flowerInst);
-
-  // 4. Perimeter Stylized Trees (framed around NW/NE/SW edges so camera view is unobstructed)
+  const sharedTreeAssets = { barkMat, canopyMaterials, canopyDepthMat };
   for (const [tx, ty, tz, ts, tseed] of treeSpecs) {
-    const tree = createPainterlyTree(stage, tx, ty, tz, ts, tseed);
+    const tree = createPainterlyTree(stage, sharedTreeAssets, tx, ty, tz, ts, tseed);
     stage.group.add(tree.group);
     controller.propGroups.push(tree.group);
     controller.treeCanopies.push(tree);
   }
 
-  // 5. Mossy Perimeter Boulders
+  // 3. Sculpted Mossy Boulder Clusters (primary + secondary accent stones)
   const rockSpecs = [
-    [-11.2, 0, -10.8, 1.15, 0.85, 0.95, 201],
-    [-12.0, 0, -9.2, 0.72, 0.56, 0.70, 202],
-    [-14.2, 0, 2.2, 0.95, 0.72, 0.88, 203],
-    [11.4, 0, -13.6, 1.05, 0.78, 0.92, 204],
-    [13.6, 0, -7.8, 0.82, 0.62, 0.78, 205],
-    [-8.6, 0, -14.0, 0.90, 0.68, 0.82, 206],
-    [12.4, 0, 11.8, 0.86, 0.65, 0.82, 207],
-    [-13.6, 0, 8.6, 0.78, 0.58, 0.75, 208]
+    [-11.2, 0, -10.8, 1.25, 0.92, 1.05, 201],
+    [-12.2, 0, -9.4, 0.78, 0.60, 0.75, 202],
+    [-14.1, 0, 2.4, 1.05, 0.78, 0.94, 203],
+    [11.4, 0, -13.6, 1.12, 0.84, 0.98, 204],
+    [13.6, 0, -7.8, 0.88, 0.68, 0.82, 205],
+    [-8.6, 0, -14.0, 0.96, 0.72, 0.88, 206],
+    [12.4, 0, 11.8, 0.92, 0.70, 0.86, 207],
+    [8.2, 0, 12.9, 0.74, 0.56, 0.70, 208]
   ];
   for (const [rx, ry, rz, sx, sy, sz, rseed] of rockSpecs) {
-    const rock = createMossyBoulder(stage, rx, ry, rz, sx, sy, sz, rseed);
-    stage.group.add(rock);
-    controller.propGroups.push(rock);
+    const boulder = createMossyBoulder(stage, rockMat, rx, ry, rz, sx, sy, sz, rseed);
+    stage.group.add(boulder);
+    controller.propGroups.push(boulder);
   }
 
-  // 6. North-West Sanctuary Archway & Amber Lantern (positioned cleanly inside cam=41 framing)
-  const arch = createSanctuaryArchway(stage, -7.2, 0, -8.8);
-  arch.group.scale.setScalar(0.84);
+  // 4. Clustered Hand-Painted Vegetation Cards (Grass+Clover, Ferns, Flowering Shrublets)
+  // Build wind-swaying double-crossed foliage card materials keyed per quadrant in vegetation_cards.png
+  const makeVegCardGeo = (col, row, w, h) => {
+    const gA = createAtlasCardGeometry(col, row, w, h, 0.04, new THREE.Vector3(0, 1, 0.2));
+    const gB = createAtlasCardGeometry(col, row, w, h, 0.04, new THREE.Vector3(0.2, 1, 0));
+    gA.translate(0, h * 0.45, 0);
+    gB.rotateY(Math.PI * 0.44);
+    gB.translate(0, h * 0.45, 0);
+    const posA = gA.attributes.position.array;
+    const posB = gB.attributes.position.array;
+    const normA = gA.attributes.normal.array;
+    const normB = gB.attributes.normal.array;
+    const uvA = gA.attributes.uv.array;
+    const uvB = gB.attributes.uv.array;
+    const idxA = gA.index.array;
+    const idxB = gB.index.array;
+    const vertCountA = gA.attributes.position.count;
+
+    const merged = new THREE.BufferGeometry();
+    const pos = new Float32Array(posA.length + posB.length);
+    pos.set(posA, 0);
+    pos.set(posB, posA.length);
+    const norm = new Float32Array(normA.length + normB.length);
+    norm.set(normA, 0);
+    norm.set(normB, normA.length);
+    const uv = new Float32Array(uvA.length + uvB.length);
+    uv.set(uvA, 0);
+    uv.set(uvB, uvA.length);
+    const indices = new Uint16Array(idxA.length + idxB.length);
+    indices.set(idxA, 0);
+    for (let i = 0; i < idxB.length; i++) indices[idxA.length + i] = idxB[i] + vertCountA;
+
+    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    merged.setIndex(new THREE.BufferAttribute(indices, 1));
+    gA.dispose();
+    gB.dispose();
+    return merged;
+  };
+
+  const makeVegInstMat = (key, tintStrength = 0.25) => {
+    const m = stage.track(new THREE.MeshStandardMaterial({
+      map: vegTex,
+      color: '#ffffff',
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.10
+    }));
+    m.customProgramCacheKey = () => `golden-veg-card-${key}`;
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = controller.grassUniforms.uTime;
+      shader.uniforms.uWindIntensity = controller.grassUniforms.uWindIntensity;
+      shader.uniforms.uGrassColorA = controller.grassUniforms.uGrassColorA;
+      shader.uniforms.uGrassColorB = controller.grassUniforms.uGrassColorB;
+      shader.vertexShader =
+        `varying float vLocalH;\nuniform float uTime;\nuniform float uWindIntensity;\n` +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vLocalH = clamp(position.y / 0.85, 0.0, 1.0);
+           vec3 instOrig = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+           float sw = sin(uTime * 1.9 + instOrig.x * 0.55 + instOrig.z * 0.42) * 0.075 * uWindIntensity;
+           transformed.x += sw * vLocalH * vLocalH;
+           transformed.z += sw * 0.5 * vLocalH * vLocalH;`
+        );
+      shader.fragmentShader =
+        `varying float vLocalH;\nuniform vec3 uGrassColorA;\nuniform vec3 uGrassColorB;\n` +
+        shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           vec3 tintMix = mix(uGrassColorA, uGrassColorB, vLocalH);
+           diffuseColor.rgb *= mix(vec3(1.0), tintMix * 1.15, ${tintStrength.toFixed(2)});`
+        );
+    };
+    return m;
+  };
+
+  const grassGeo = stage.track(makeVegCardGeo(0, 0, 0.86, 0.72));
+  const fernGeo = stage.track(makeVegCardGeo(1, 0, 0.92, 0.78));
+  const shrubGeo = stage.track(makeVegCardGeo(0, 1, 0.96, 0.84));
+  const grassMat = makeVegInstMat('grass', 0.24);
+  const fernMat = makeVegInstMat('fern', 0.18);
+  const shrubMat = makeVegInstMat('shrub', 0.14);
+
+  const rand = makeRng(2028);
+  const dummy = new THREE.Object3D();
+
+  // Build organic botanical cluster centers (around trees, rocks, lanterns, & outer meadow edges)
+  const clusterAnchors = [];
+  for (const [tx, , tz, ts] of treeSpecs) {
+    clusterAnchors.push([tx, tz, 1.65 * ts, 14, 0.45, 0.35]);
+  }
+  for (const [rx, , rz, sx] of rockSpecs) {
+    clusterAnchors.push([rx, rz, 1.15 * sx + 0.65, 10, 0.52, 0.28]);
+  }
+  clusterAnchors.push([-7.2, -8.8, 2.35, 12, 0.45, 0.38]); // Around archway plinth
+  clusterAnchors.push([-9.8, 7.6, 1.35, 7, 0.35, 0.42]);  // SW lantern garden
+  clusterAnchors.push([7.8, -9.8, 1.35, 7, 0.35, 0.42]);  // NE lantern garden
+  // Perimeter meadow grove pockets (far from central arena combat circle)
+  for (const [px, pz, rad, cnt] of [
+    [-11.5, 4.2, 2.8, 18], [9.8, 10.6, 3.2, 22], [11.6, -2.8, 2.8, 18],
+    [-4.2, 11.4, 2.8, 18], [4.5, -11.6, 2.6, 16], [-13.0, 9.8, 2.4, 15],
+    [13.2, 6.2, 2.4, 15], [1.2, 13.4, 2.4, 15], [-1.5, -13.2, 2.4, 14]
+  ]) {
+    clusterAnchors.push([px, pz, rad, cnt, 0.30, 0.32]);
+  }
+
+  const grassTransforms = [];
+  const fernTransforms = [];
+  const shrubTransforms = [];
+
+  const isCombatZoneClear = (x, z) => {
+    if (Math.hypot(x, z) < 6.8) return false; // Keep central medallion clear
+    const diagDist = Math.abs(x + z) * Math.SQRT1_2;
+    if (diagDist < 2.2) return false; // Keep diagonal stepping path clear
+    if (Math.abs(x) > 15.2 || Math.abs(z) > 15.2) return false;
+    return true;
+  };
+
+  for (const [cx, cz, radius, count, fernRatio, flowerRatio] of clusterAnchors) {
+    for (let i = 0; i < count; i++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = radius * (0.42 + rand() * 0.78);
+      const px = cx + Math.cos(ang) * dist;
+      const pz = cz + Math.sin(ang) * dist;
+      if (!isCombatZoneClear(px, pz)) continue;
+
+      const roll = rand();
+      const rotY = rand() * Math.PI * 2;
+      const sc = 0.76 + rand() * 0.56;
+      const item = { px, pz, rotY, sx: sc * (0.95 + rand() * 0.25), sy: sc * (0.85 + rand() * 0.32) };
+      if (roll < fernRatio) fernTransforms.push(item);
+      else if (roll < fernRatio + flowerRatio) shrubTransforms.push(item);
+      else grassTransforms.push(item);
+    }
+  }
+
+  const fillInstanced = (geo, mat, list) => {
+    const inst = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
+    inst.receiveShadow = true;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      dummy.position.set(it.px, 0, it.pz);
+      dummy.rotation.set(0, it.rotY, 0);
+      dummy.scale.set(it.sx, it.sy, it.sx);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.count = list.length;
+    inst.instanceMatrix.needsUpdate = true;
+    stage.group.add(inst);
+    controller.propGroups.push(inst);
+    return inst;
+  };
+
+  const grassInst = fillInstanced(grassGeo, grassMat, grassTransforms);
+  const fernInst = fillInstanced(fernGeo, fernMat, fernTransforms);
+  const shrubInst = fillInstanced(shrubGeo, shrubMat, shrubTransforms);
+  controller.grassInst = grassInst;
+  controller.baseGrassCount = grassTransforms.length;
+  controller.maxGrassCount = grassTransforms.length;
+  controller.fernInst = fernInst;
+  controller.maxFernCount = fernTransforms.length;
+  controller.flowerInst = shrubInst;
+  controller.maxFlowerCount = shrubTransforms.length;
+
+  // 5. North-West Carved Sanctuary Archway & Amber Lantern
+  const arch = createSanctuaryArchway(stage, stoneMat, trimStoneMat, ivyMat, -7.2, 0, -8.8);
   stage.group.add(arch.group);
   controller.propGroups.push(arch.group);
   controller.lanternPivot = arch.lanternPivot;
 
-  // 7. Distant Floating Painterly Islets (gives diorama horizon depth)
-  const distantIslets = [
-    [-29, -4.5, -18, 4.2],
-    [-14, -5.0, -31, 4.8],
-    [16, -4.2, -30, 4.5],
-    [30, -5.5, -12, 3.8],
-    [-28, -5.8, 18, 3.4]
-  ];
-  for (const [ix, iy, iz, ir] of distantIslets) {
+  // 6. Distant Scenic Story-Book Islets
+  for (const [ix, iy, iz, ir] of [[-26, -3.5, -24, 5.4], [25, -4.5, -25, 4.8], [-27, -5.0, 20, 4.2]]) {
     stage.islet(ix, iy, iz, ir);
   }
 
-  // 8. Ambient Sunlit Pollen & Falling Leaf Particles
+  // 7. Gentle Sunlit Pollen & Falling Leaf Particles
   const pCount = controller.ambientCount;
   const pPos = new Float32Array(pCount * 3);
   const pBase = new Float32Array(pCount * 3);
   const pCol = new Float32Array(pCount * 3);
-  const pollenColors = [new THREE.Color('#fff0b5'), new THREE.Color('#ffe094'), new THREE.Color('#d7ebb0')];
+  const pollenColors = [new THREE.Color('#fff4c4'), new THREE.Color('#ffe59e'), new THREE.Color('#dff2bd')];
   for (let i = 0; i < pCount; i++) {
     const px = (rand() - 0.5) * 30;
-    const py = 0.45 + rand() * 4.2;
+    const py = 0.55 + rand() * 4.2;
     const pz = (rand() - 0.5) * 30;
     pPos[i * 3] = pBase[i * 3] = px;
     pPos[i * 3 + 1] = pBase[i * 3 + 1] = py;
@@ -672,11 +863,11 @@ export function buildGoldenGladeProps(stage) {
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
   pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
   const pMat = stage.track(new THREE.PointsMaterial({
-    size: 0.19,
-    map: stage.track(makeSoftLeafTexture()),
+    size: 0.16,
+    map: stage.track(makeSoftPollenTexture()),
     vertexColors: true,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.56,
     depthWrite: false,
     blending: THREE.AdditiveBlending
   }));
@@ -687,17 +878,16 @@ export function buildGoldenGladeProps(stage) {
   controller.ambientBasePos = pBase;
   controller.propGroups.push(points);
 
-  // Per-frame subtle environmental motion
   stage.animated.push((t) => {
     controller.grassUniforms.uTime.value = t;
     const w = controller.windIntensity;
     for (const tc of controller.treeCanopies) {
-      tc.canopyGroup.rotation.z = Math.sin(t * 1.1 + tc.phase) * 0.025 * w;
-      tc.canopyGroup.rotation.x = Math.cos(t * 0.85 + tc.phase) * 0.018 * w;
+      tc.canopyGroup.rotation.z = Math.sin(t * 1.1 + tc.phase) * 0.018 * w;
+      tc.canopyGroup.rotation.x = Math.cos(t * 0.85 + tc.phase) * 0.014 * w;
     }
     if (controller.lanternPivot) {
-      controller.lanternPivot.rotation.z = Math.sin(t * 1.7) * 0.045 * w;
-      controller.lanternPivot.rotation.x = Math.cos(t * 1.3) * 0.025 * w;
+      controller.lanternPivot.rotation.z = Math.sin(t * 1.7) * 0.042 * w;
+      controller.lanternPivot.rotation.x = Math.cos(t * 1.3) * 0.022 * w;
     }
     if (controller.ambientPoints && controller.ambientBasePos) {
       const posAttr = controller.ambientPoints.geometry.attributes.position;
@@ -708,9 +898,9 @@ export function buildGoldenGladeProps(stage) {
         const bx = controller.ambientBasePos[j];
         const by = controller.ambientBasePos[j + 1];
         const bz = controller.ambientBasePos[j + 2];
-        arr[j] = ((bx + t * 0.38 * w + Math.sin(t * 0.8 + i) * 0.45 + 15) % 30) - 15;
-        arr[j + 1] = by + Math.sin(t * 1.2 + i * 0.7) * 0.28;
-        arr[j + 2] = ((bz + t * 0.16 * w + Math.cos(t * 0.7 + i) * 0.35 + 15) % 30) - 15;
+        arr[j] = ((bx + t * 0.34 * w + Math.sin(t * 0.8 + i) * 0.42 + 15) % 30) - 15;
+        arr[j + 1] = by + Math.sin(t * 1.1 + i * 0.7) * 0.24;
+        arr[j + 2] = ((bz + t * 0.14 * w + Math.cos(t * 0.7 + i) * 0.32 + 15) % 30) - 15;
       }
       posAttr.needsUpdate = true;
     }

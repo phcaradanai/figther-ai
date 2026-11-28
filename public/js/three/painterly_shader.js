@@ -48,6 +48,59 @@ export function applyTextureFiltering(tex, mode = 'linear_mip') {
   }
 }
 
+export const PAINTERLY_TEXTURE_OVERRIDES = Object.freeze({
+  KnightBodyToSMat: '/assets/painterly/characters/knight/knight_body_painterly.png',
+  KnightHelmetToSMat: '/assets/painterly/characters/knight/knight_helmet_painterly.png',
+  KnightShieldToSMat: '/assets/painterly/characters/knight/knight_shield_painterly.png',
+  KnightSwordToSMat: '/assets/painterly/characters/knight/knight_sword_painterly.png'
+});
+
+const overrideImageCache = new Map();
+
+function applyTextureOverrideForMaterial(mat, sourceMat) {
+  const matName = sourceMat?.name || '';
+  const url = PAINTERLY_TEXTURE_OVERRIDES[matName];
+  if (!url || typeof document === 'undefined' || typeof Image === 'undefined') return;
+
+  const installFromImage = (img) => {
+    if (mat.userData.disposed) return;
+    const srcMap = sourceMat?.map || null;
+    const tex = new THREE.Texture(img);
+    tex.flipY = srcMap ? srcMap.flipY : false;
+    tex.colorSpace = srcMap?.colorSpace || THREE.SRGBColorSpace;
+    tex.wrapS = srcMap?.wrapS ?? THREE.RepeatWrapping;
+    tex.wrapT = srcMap?.wrapT ?? THREE.RepeatWrapping;
+    tex.generateMipmaps = true;
+    applyTextureFiltering(tex, mat.userData.filterMode || 'linear_mip');
+    tex.needsUpdate = true;
+    if (mat.userData.ownedMap) mat.userData.ownedMap.dispose();
+    mat.userData.ownedMap = tex;
+    mat.map = tex;
+    mat.needsUpdate = true;
+  };
+
+  let entry = overrideImageCache.get(url);
+  if (!entry) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    entry = { img, loaded: false, waiters: [] };
+    img.onload = () => {
+      entry.loaded = true;
+      for (const fn of entry.waiters.splice(0)) fn(img);
+    };
+    img.onerror = () => {
+      entry.waiters.length = 0;
+    };
+    img.src = url;
+    overrideImageCache.set(url, entry);
+  }
+  if (entry.loaded && entry.img.complete) {
+    installFromImage(entry.img);
+  } else {
+    entry.waiters.push(installFromImage);
+  }
+}
+
 function createSharedUniforms() {
   return {
     uSoftShading: { value: 0.72 },
@@ -141,7 +194,9 @@ export function createPainterlyMaterial(sourceMat, role = 'generic', sharedUnifo
   mat.userData.keepUnmerged = true;
   mat.userData.painterlyRole = role;
   mat.userData.localUniforms = localUniforms;
-  mat.customProgramCacheKey = () => `painterly-tos-std-v1-${!!sourceMat?.map ? 'map' : 'nomap'}-${!!sourceMat?.vertexColors ? 'vc' : 'novc'}`;
+  mat.userData.filterMode = extraOpts.filtering || 'linear_mip';
+  applyTextureOverrideForMaterial(mat, sourceMat);
+  mat.customProgramCacheKey = () => `painterly-tos-std-v1-${!!(sourceMat?.map || mat.map) ? 'map' : 'nomap'}-${!!sourceMat?.vertexColors ? 'vc' : 'novc'}`;
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sharedUniforms, localUniforms);
@@ -477,6 +532,7 @@ export function attachPainterlyController(targetViewOrRoot, opts = {}) {
       const ov = overrides[label];
       const lu = entry.painterMat.userData.localUniforms;
       const filterMode = ov?.filtering || matCfg.filtering || 'linear_mip';
+      entry.painterMat.userData.filterMode = filterMode;
       applyTextureFiltering(entry.painterMat.map, filterMode);
       entry.painterMat.envMapIntensity = preset.lighting?.envIntensity ?? 0.3;
 
@@ -513,7 +569,14 @@ export function attachPainterlyController(targetViewOrRoot, opts = {}) {
       view.R.head.scale.setScalar(baseHeadScale);
     }
     syncLitMaterials(false);
-    for (const m of createdMaterials) m.dispose();
+    for (const m of createdMaterials) {
+      m.userData.disposed = true;
+      if (m.userData.ownedMap) {
+        m.userData.ownedMap.dispose();
+        m.userData.ownedMap = null;
+      }
+      m.dispose();
+    }
     createdMaterials.length = 0;
     matCache.clear();
     namedMaterials.clear();

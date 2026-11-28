@@ -12,17 +12,82 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 const DEG2RAD = Math.PI / 180;
 
+export const PainterlyDepthAoShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    tDepth: { value: null },
+    uAoStrength: { value: 0.24 },
+    uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+    uCameraNear: { value: 0.5 },
+    uCameraFar: { value: 180.0 },
+    uIsOrtho: { value: 0.0 }
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
+    uniform float uAoStrength;
+    uniform vec2 uTexel;
+    uniform float uCameraNear;
+    uniform float uCameraFar;
+    uniform float uIsOrtho;
+    varying vec2 vUv;
+
+    float linearizeDepth(float d) {
+      if (uIsOrtho > 0.5) {
+        return mix(uCameraNear, uCameraFar, d);
+      }
+      float zNdc = d * 2.0 - 1.0;
+      return (2.0 * uCameraNear * uCameraFar) / max(0.0001, (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear)));
+    }
+
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 col = c.rgb;
+      if (uAoStrength > 0.005) {
+        float rawD = texture2D(tDepth, vUv).r;
+        if (rawD < 0.9999) {
+          float centerD = linearizeDepth(rawD);
+          float occ = 0.0;
+          vec2 dirs[4];
+          dirs[0] = vec2(1.0, 0.0);
+          dirs[1] = vec2(-1.0, 0.0);
+          dirs[2] = vec2(0.0, 1.0);
+          dirs[3] = vec2(0.0, -1.0);
+          for (int i = 0; i < 4; i++) {
+            float dNear = linearizeDepth(texture2D(tDepth, clamp(vUv + dirs[i] * uTexel * 2.0, 0.0, 1.0)).r);
+            float dFar  = linearizeDepth(texture2D(tDepth, clamp(vUv + dirs[i] * uTexel * 4.5, 0.0, 1.0)).r);
+            float diff1 = centerD - dNear;
+            float diff2 = centerD - dFar;
+            float w1 = smoothstep(0.03, 0.42, diff1) * (1.0 - smoothstep(0.12, 1.35, abs(diff1)));
+            float w2 = smoothstep(0.04, 0.55, diff2) * (1.0 - smoothstep(0.16, 1.55, abs(diff2)));
+            occ += w1 * 0.6 + w2 * 0.4;
+          }
+          occ = clamp(occ / 4.0, 0.0, 1.0);
+          col = mix(col, col * vec3(0.42, 0.44, 0.56), occ * uAoStrength * 1.15);
+        }
+      }
+      gl_FragColor = vec4(col, c.a);
+    }
+  `
+};
+
 export const PainterlyGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uContrast: { value: 1.03 },
     uSaturation: { value: 1.03 },
-    uTemperature: { value: 0.08 },
+    uTemperature: { value: 0.06 },
     uTint: { value: 0.01 },
     uLift: { value: new THREE.Color('#040206') },
     uGain: { value: new THREE.Color('#fffcf5') },
-    uAoStrength: { value: 0.14 },
-    uVignette: { value: 0.18 },
+    uVignette: { value: 0.14 },
     uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) }
   },
   vertexShader: /* glsl */`
@@ -40,26 +105,12 @@ export const PainterlyGradeShader = {
     uniform float uTint;
     uniform vec3 uLift;
     uniform vec3 uGain;
-    uniform float uAoStrength;
     uniform float uVignette;
-    uniform vec2 uTexel;
     varying vec2 vUv;
 
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
       vec3 col = c.rgb;
-
-      // Subtle screen-space micro-contrast / soft local AO around painted crevices
-      if (uAoStrength > 0.005) {
-        vec3 n1 = texture2D(tDiffuse, vUv + vec2(uTexel.x * 2.0, 0.0)).rgb;
-        vec3 n2 = texture2D(tDiffuse, vUv - vec2(uTexel.x * 2.0, 0.0)).rgb;
-        vec3 n3 = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y * 2.0)).rgb;
-        vec3 n4 = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y * 2.0)).rgb;
-        float centerL = dot(col, vec3(0.299, 0.587, 0.114));
-        float avgL = dot((n1 + n2 + n3 + n4) * 0.25, vec3(0.299, 0.587, 0.114));
-        float diff = max(0.0, avgL - centerL);
-        col *= 1.0 - clamp(diff * 2.2, 0.0, 0.35) * uAoStrength;
-      }
 
       // Color temperature & green-magenta tint
       col.r *= 1.0 + uTemperature * 0.14;
@@ -239,7 +290,14 @@ export class PainterlyPostStack {
     this.scene = scene;
     this.camera = camera;
     this.enabled = false;
-    this.composer = new EffectComposer(renderer);
+    this.depthTex1 = new THREE.DepthTexture(1280, 720, THREE.UnsignedShortType);
+    this.depthTex2 = new THREE.DepthTexture(1280, 720, THREE.UnsignedShortType);
+    const rtInit = new THREE.WebGLRenderTarget(1280, 720, {
+      type: THREE.HalfFloatType,
+      depthTexture: this.depthTex1
+    });
+    this.composer = new EffectComposer(renderer, rtInit);
+    this.composer.renderTarget2.depthTexture = this.depthTex2;
     this.renderPass = new RenderPass(scene, camera);
     this.lastSceneCalls = 0;
     this.lastSceneTris = 0;
@@ -248,14 +306,20 @@ export class PainterlyPostStack {
       origRenderPass(r, writeBuf, readBuf, dt, maskActive);
       this.lastSceneCalls = r.info.render.calls;
       this.lastSceneTris = r.info.render.triangles;
+      this.depthAoPass.uniforms.tDepth.value = readBuf?.depthTexture || null;
+      this.depthAoPass.uniforms.uCameraNear.value = this.camera?.near ?? 0.5;
+      this.depthAoPass.uniforms.uCameraFar.value = this.camera?.far ?? 180.0;
+      this.depthAoPass.uniforms.uIsOrtho.value = this.camera?.isOrthographicCamera ? 1.0 : 0.0;
     };
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1280, 720), 0.09, 0.42, 0.90);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1280, 720), 0.06, 0.38, 0.95);
+    this.depthAoPass = new ShaderPass(PainterlyDepthAoShader);
     this.outputPass = new OutputPass();
     this.gradePass = new ShaderPass(PainterlyGradeShader);
     this.fxaaPass = new ShaderPass(FXAAShader);
 
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.bloomPass);
+    this.composer.addPass(this.depthAoPass);
     this.composer.addPass(this.outputPass);
     this.composer.addPass(this.gradePass);
     this.composer.addPass(this.fxaaPass);
@@ -272,8 +336,11 @@ export class PainterlyPostStack {
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(safeW, safeH);
     this.bloomPass.setSize(safeW, safeH);
-    this.gradePass.uniforms.uTexel.value.set(1 / (safeW * dpr), 1 / (safeH * dpr));
-    this.fxaaPass.uniforms.resolution.value.set(1 / (safeW * dpr), 1 / (safeH * dpr));
+    const tx = 1 / (safeW * dpr);
+    const ty = 1 / (safeH * dpr);
+    this.depthAoPass.uniforms.uTexel.value.set(tx, ty);
+    this.gradePass.uniforms.uTexel.value.set(tx, ty);
+    this.fxaaPass.uniforms.resolution.value.set(tx, ty);
   }
 
   apply(postCfg) {
@@ -284,18 +351,21 @@ export class PainterlyPostStack {
     const bloomStr = postCfg.bloomStrength ?? 0;
     this.bloomPass.enabled = this.enabled && bloomStr > 0.005;
     this.bloomPass.strength = bloomStr;
-    this.bloomPass.threshold = postCfg.bloomThreshold ?? 0.90;
-    this.bloomPass.radius = postCfg.bloomRadius ?? 0.42;
+    this.bloomPass.threshold = postCfg.bloomThreshold ?? 0.95;
+    this.bloomPass.radius = postCfg.bloomRadius ?? 0.38;
+
+    const aoStr = postCfg.aoStrength ?? 0.24;
+    this.depthAoPass.enabled = this.enabled && aoStr > 0.005;
+    this.depthAoPass.uniforms.uAoStrength.value = aoStr;
 
     const u = this.gradePass.uniforms;
     u.uContrast.value = postCfg.contrast ?? 1.03;
     u.uSaturation.value = postCfg.saturation ?? 1.03;
-    u.uTemperature.value = postCfg.temperature ?? 0.08;
+    u.uTemperature.value = postCfg.temperature ?? 0.06;
     u.uTint.value = postCfg.tint ?? 0.01;
     u.uLift.value.set(postCfg.gradeLift || '#040206');
     u.uGain.value.set(postCfg.gradeGain || '#fffcf5');
-    u.uAoStrength.value = postCfg.aoStrength ?? 0.14;
-    u.uVignette.value = postCfg.vignette ?? 0.18;
+    u.uVignette.value = postCfg.vignette ?? 0.14;
 
     this.fxaaPass.enabled = this.enabled && postCfg.antialias !== false;
   }
@@ -309,6 +379,8 @@ export class PainterlyPostStack {
   }
 
   dispose() {
+    this.depthTex1?.dispose?.();
+    this.depthTex2?.dispose?.();
     this.bloomPass.dispose?.();
     this.composer.dispose?.();
   }

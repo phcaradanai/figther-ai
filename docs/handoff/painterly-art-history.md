@@ -6,6 +6,25 @@ Chronological log of experiments, visual comparisons, rejected approaches, and t
 
 ## 1. Visual Evidence Index
 
+### Phase 2 — Production Hand-Painted Art & Controlled Comparisons (`docs/handoff/evidence/painterly-phase2/`)
+
+| Shot | View & Context | Evidence File |
+| --- | --- | --- |
+| Controlled Before (`cam=41`) | `Original Baseline` at gameplay scale (`0.15s`, `348c / 87,652t`) | [01_before_original_cam41.png](evidence/painterly-phase2/01_before_original_cam41.png) |
+| Controlled After (`cam=41`) | `Painterly Fantasy` at gameplay scale (`0.15s`, `Scene 348c / Total 706c`, `AO 0.24`, `Bloom 0.06`) | [02_after_painterly_fantasy_cam41.png](evidence/painterly-phase2/02_after_painterly_fantasy_cam41.png) |
+| Split Comparison (`cam=41`) | Side-by-side Split Before vs After at `0.15s` | [03_split_before_after_cam41.png](evidence/painterly-phase2/03_split_before_after_cam41.png) |
+| Combat Contact (`cam=41`) | `attack1` hit flash & de-overlapped floating damage (`0.44s`) | [04_combat_contact_cam41.png](evidence/painterly-phase2/04_combat_contact_cam41.png) |
+| Close-Up Before (`cam=13`) | `Original Baseline` Knight armor, cape, and plaza (`0.15s`) | [05_before_original_closeup_cam13.png](evidence/painterly-phase2/05_before_original_closeup_cam13.png) |
+| Close-Up After (`cam=13`) | `Painterly Fantasy` Knight upgraded albedo + Depth-Aware AO (`0.15s`) | [06_after_painterly_closeup_cam13.png](evidence/painterly-phase2/06_after_painterly_closeup_cam13.png) |
+| 512×512 Sprite vs 3D (`cam=13`) | Live 3D Knight beside `512×512` baked sprite twin | [07_sprite_512_vs_3d_closeup.png](evidence/painterly-phase2/07_sprite_512_vs_3d_closeup.png) |
+| Warm Storybook (`cam=41`) | Golden-hour preset on upgraded Golden Glade | [08_preset_warm_storybook.png](evidence/painterly-phase2/08_preset_warm_storybook.png) |
+| Soft Watercolor (`cam=41`) | High-key watercolor/gouache preset on upgraded Golden Glade | [09_preset_soft_watercolor.png](evidence/painterly-phase2/09_preset_soft_watercolor.png) |
+| Woodland Fantasy (`cam=41`) | Woodland glade preset with cool mossy shadows | [10_preset_woodland_fantasy.png](evidence/painterly-phase2/10_preset_woodland_fantasy.png) |
+| Live Game (`/?renderer=3d`) | Golden Glade in live arena with Iron Knight skill VFX & HUD | [11_live_game_golden_glade.png](evidence/painterly-phase2/11_live_game_golden_glade.png) |
+| Motion Rig Lab Regression | Zero-regression check of `/dev/motion-rig-lab.html` (`attack2_ik_r2`) | [12_motion_rig_lab_regression.png](evidence/painterly-phase2/12_motion_rig_lab_regression.png) |
+
+### Phase 1 — Pipeline Baseline (`docs/handoff/evidence/painterly-pipeline/`)
+
 | Shot | View & Context | Evidence File |
 | --- | --- | --- |
 | Baseline Lab | Pre-upgrade A/B/C Sky Temple at `cam=41` | [00_baseline_lab_stand_cam41.png](evidence/painterly-pipeline/00_baseline_lab_stand_cam41.png) |
@@ -50,10 +69,7 @@ Chronological log of experiments, visual comparisons, rejected approaches, and t
 
 ## 3. 3D vs Baked 2D Sprite Evaluation
 
-Evaluated using the built-in **3D vs Baked 2D Sprite Benchmark** (`#chkSpriteEval` in Lab 2.0, [07_3d_vs_sprite_benchmark.png](evidence/painterly-pipeline/07_3d_vs_sprite_benchmark.png)):
-- **Observed**: Baking the posed `ChibiView` into a `256×256` billboard sprite reduces per-character rendering to 1 draw call with a crisp silhouette.
-- **Trade-offs**:
-  1. **Lighting & Shadows**: Baked sprites cannot receive real-time directional shadows, ground bounce tint shifts, or dynamic lantern/VFX illumination from the arena.
-  2. **Camera & Mix-and-Match Gear**: Supporting arbitrary camera azimuth/elevation, 10 heroes × 4 transferable gear slots (weapons, helmets, capes), and smooth 60 FPS IK combat (`attack2_ik_r2`) would require baking thousands of sprite frames per loadout.
-  3. **Performance**: Real-time 3D `Painterly Fantasy` already sustains **60 FPS (16.7 ms)** at **52 draw calls**.
+Evaluated using the upgraded **3D vs Baked 2D Sprite Benchmark** (`512×512` mipmapped RenderTarget in Lab 2.0, [07_sprite_512_vs_3d_closeup.png](evidence/painterly-phase2/07_sprite_512_vs_3d_closeup.png)):
+- **Observed**: Upgrading the baked twin from `256×256` to `512×512` noticeably sharpened the armor and cape silhouette from the baked camera angle while rendering as 1 sprite billboard call. However, even at `512×512`, the baked twin visibly lacks real-time floor shadow casting, contact grounding (`DepthTexture` AO creases), dynamic directional light response, and camera parallax when orbiting.
+- **Trade-offs**: Supporting arbitrary camera azimuth/elevation, 10 heroes × 4 transferable gear slots (weapons, helmets, capes), and smooth 60 FPS IK combat (`attack2_ik_r2`) would require baking thousands of sprite frames per loadout. Real-time 3D `Painterly Fantasy` already sustains **60 FPS (16.7 ms)** (`Scene 348c / Total 706c` with shadow maps, post-processing, Depth-Aware AO, and silhouette outline).
 - **Decision**: **Keep real-time 3D painterly rendering**; do not migrate characters to 2D sprites.

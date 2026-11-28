@@ -131,20 +131,20 @@ const BASE_TEMPLATE = {
     timeOfDay: 'morning',
     sunAzimuth: 132,
     sunElevation: 42,
-    sunIntensity: 1.52,
-    sunColor: '#fff2d6',
-    ambientIntensity: 0.28,
-    ambientColor: '#d9e3f2',
-    hemiIntensity: 1.04,
-    hemiSkyColor: '#f6efe0',
-    hemiGroundColor: '#869ea3',
-    bounceIntensity: 0.36,
+    sunIntensity: 1.56,
+    sunColor: '#fff5df',
+    ambientIntensity: 0.32,
+    ambientColor: '#d2e2f7',
+    hemiIntensity: 1.06,
+    hemiSkyColor: '#f2f7ff',
+    hemiGroundColor: '#7a8ea8',
+    bounceIntensity: 0.34,
     bounceColor: '#dfcba8',
     contactShadowStrength: 0.94,
     contactShadowScale: 1.15,
     contactShadowColor: '#5c4b42',
     shadowSoftness: 2.2,
-    envIntensity: 0.30
+    envIntensity: 0.28
   },
   camera: {
     projection: 'perspective',
@@ -157,15 +157,15 @@ const BASE_TEMPLATE = {
     followSmoothing: 4.5
   },
   environment: {
-    groundTint: '#f2ece0',
-    terrainColorA: '#5f7d40',
-    terrainColorB: '#9db360',
-    propTint: '#eef0e2',
+    groundTint: '#ffffff',
+    terrainColorA: '#6b9445',
+    terrainColorB: '#bfd878',
+    propTint: '#fafaf6',
     grassDensity: 1.0,
     propsVisible: true,
-    fogColor: '#e9e2ce',
-    fogDensity: 0.32,
-    atmosphericDepth: 0.45,
+    fogColor: '#dfe9ee',
+    fogDensity: 0.30,
+    atmosphericDepth: 0.44,
     windIntensity: 1.0,
     ambientParticles: 1.0
   },
@@ -174,15 +174,15 @@ const BASE_TEMPLATE = {
     exposure: 1.0,
     contrast: 1.03,
     saturation: 1.03,
-    temperature: 0.08,
+    temperature: 0.06,
     tint: 0.01,
     gradeLift: '#040206',
     gradeGain: '#fffcf5',
-    aoStrength: 0.14,
-    bloomStrength: 0.09,
-    bloomThreshold: 0.90,
-    bloomRadius: 0.42,
-    vignette: 0.18,
+    aoStrength: 0.24,
+    bloomStrength: 0.06,
+    bloomThreshold: 0.95,
+    bloomRadius: 0.38,
+    vignette: 0.14,
     antialias: true
   },
   vfx: {
@@ -196,19 +196,19 @@ const BASE_TEMPLATE = {
       outline: '#3b2316',
       body: '#e57b35',
       accent: '#f2b857',
-      hot: '#fff2cc',
+      hot: '#fff0c8',
       spark: '#f2b857',
       damageText: '#ff8b3d',
-      scale: 0.84
+      scale: 0.78
     },
     block: {
       shield: '#5b8fd9',
-      shieldOpacity: 0.15,
+      shieldOpacity: 0.14,
       ring: '#74b9ff',
       spark: '#d6eeff',
       flash: '#9bc9f5',
       text: '#7dd3fc',
-      scale: 0.88
+      scale: 0.86
     }
   },
   characterOverrides: {
@@ -388,7 +388,7 @@ export const BUILTIN_PRESETS = Object.freeze({
         softShading: 0.72,
         diffuseResponse: 0.88,
         shadowSoftness: 0.68,
-        shadowTint: '#75688c',
+        shadowTint: '#72749e',
         highlightTint: '#fff2d8',
         aoIntensity: 0.46,
         rimIntensity: 0.24,
@@ -404,35 +404,35 @@ export const BUILTIN_PRESETS = Object.freeze({
         timeOfDay: 'morning',
         sunAzimuth: 132,
         sunElevation: 42,
-        sunIntensity: 1.52,
-        sunColor: '#fff2d6',
-        ambientIntensity: 0.28,
-        ambientColor: '#d9e3f2',
-        hemiIntensity: 1.04,
-        hemiSkyColor: '#f6efe0',
-        hemiGroundColor: '#869ea3',
-        bounceIntensity: 0.36,
+        sunIntensity: 1.56,
+        sunColor: '#fff5df',
+        ambientIntensity: 0.32,
+        ambientColor: '#d2e2f7',
+        hemiIntensity: 1.06,
+        hemiSkyColor: '#f2f7ff',
+        hemiGroundColor: '#7a8ea8',
+        bounceIntensity: 0.34,
         bounceColor: '#dfcba8',
         contactShadowStrength: 0.95,
         contactShadowScale: 1.15,
         contactShadowColor: '#5c4b42',
         shadowSoftness: 2.2,
-        envIntensity: 0.30
+        envIntensity: 0.28
       },
       post: {
         enabled: true,
         exposure: 1.0,
         contrast: 1.03,
         saturation: 1.03,
-        temperature: 0.08,
+        temperature: 0.06,
         tint: 0.01,
         gradeLift: '#040206',
         gradeGain: '#fffcf5',
-        aoStrength: 0.14,
-        bloomStrength: 0.09,
-        bloomThreshold: 0.90,
-        bloomRadius: 0.42,
-        vignette: 0.18,
+        aoStrength: 0.24,
+        bloomStrength: 0.06,
+        bloomThreshold: 0.95,
+        bloomRadius: 0.38,
+        vignette: 0.14,
         antialias: true
       }
     }
@@ -492,32 +492,32 @@ export const BUILTIN_PRESETS = Object.freeze({
         envIntensity: 0.26
       },
       environment: {
-        groundTint: '#f5e2c6',
-        terrainColorA: '#9ea85a',
-        terrainColorB: '#dfc196',
-        propTint: '#f5e6cf',
+        groundTint: '#fff8ee',
+        terrainColorA: '#8ea852',
+        terrainColorB: '#d9c698',
+        propTint: '#fff9f0',
         grassDensity: 1.05,
         propsVisible: true,
-        fogColor: '#edd5b5',
-        fogDensity: 0.38,
-        atmosphericDepth: 0.54,
+        fogColor: '#ecdcc4',
+        fogDensity: 0.36,
+        atmosphericDepth: 0.50,
         windIntensity: 1.1,
-        ambientParticles: 1.3
+        ambientParticles: 1.25
       },
       post: {
         enabled: true,
         exposure: 1.02,
         contrast: 1.04,
-        saturation: 1.06,
-        temperature: 0.16,
-        tint: 0.03,
+        saturation: 1.05,
+        temperature: 0.14,
+        tint: 0.02,
         gradeLift: '#070306',
         gradeGain: '#fff6e8',
-        aoStrength: 0.16,
-        bloomStrength: 0.12,
-        bloomThreshold: 0.88,
-        bloomRadius: 0.48,
-        vignette: 0.22,
+        aoStrength: 0.26,
+        bloomStrength: 0.08,
+        bloomThreshold: 0.93,
+        bloomRadius: 0.44,
+        vignette: 0.16,
         antialias: true
       }
     }
@@ -577,17 +577,17 @@ export const BUILTIN_PRESETS = Object.freeze({
         envIntensity: 0.22
       },
       environment: {
-        groundTint: '#f7f3ea',
-        terrainColorA: '#9eb584',
-        terrainColorB: '#e3d9bc',
-        propTint: '#f5f4ea',
+        groundTint: '#fcfcf9',
+        terrainColorA: '#8bb06c',
+        terrainColorB: '#d9dfb8',
+        propTint: '#fbfbf7',
         grassDensity: 0.95,
         propsVisible: true,
-        fogColor: '#efeadd',
-        fogDensity: 0.42,
-        atmosphericDepth: 0.62,
+        fogColor: '#e7eef0',
+        fogDensity: 0.38,
+        atmosphericDepth: 0.56,
         windIntensity: 0.85,
-        ambientParticles: 1.1
+        ambientParticles: 1.05
       },
       post: {
         enabled: true,
@@ -598,11 +598,11 @@ export const BUILTIN_PRESETS = Object.freeze({
         tint: 0.02,
         gradeLift: '#07060a',
         gradeGain: '#fffdf8',
-        aoStrength: 0.10,
-        bloomStrength: 0.13,
-        bloomThreshold: 0.86,
-        bloomRadius: 0.55,
-        vignette: 0.12,
+        aoStrength: 0.18,
+        bloomStrength: 0.09,
+        bloomThreshold: 0.92,
+        bloomRadius: 0.50,
+        vignette: 0.11,
         antialias: true
       }
     }
@@ -662,17 +662,17 @@ export const BUILTIN_PRESETS = Object.freeze({
         envIntensity: 0.28
       },
       environment: {
-        groundTint: '#e3ecd6',
-        terrainColorA: '#7ea15b',
-        terrainColorB: '#c5be92',
-        propTint: '#e0ead5',
+        groundTint: '#f4f8ee',
+        terrainColorA: '#659648',
+        terrainColorB: '#b9d182',
+        propTint: '#f2f7ec',
         grassDensity: 1.35,
         propsVisible: true,
-        fogColor: '#c7d8c0',
-        fogDensity: 0.46,
-        atmosphericDepth: 0.65,
+        fogColor: '#d3e2d8',
+        fogDensity: 0.42,
+        atmosphericDepth: 0.60,
         windIntensity: 1.25,
-        ambientParticles: 1.45
+        ambientParticles: 1.4
       },
       post: {
         enabled: true,
@@ -683,11 +683,11 @@ export const BUILTIN_PRESETS = Object.freeze({
         tint: -0.02,
         gradeLift: '#020504',
         gradeGain: '#f9fcf2',
-        aoStrength: 0.16,
-        bloomStrength: 0.08,
-        bloomThreshold: 0.91,
-        bloomRadius: 0.44,
-        vignette: 0.20,
+        aoStrength: 0.28,
+        bloomStrength: 0.06,
+        bloomThreshold: 0.94,
+        bloomRadius: 0.40,
+        vignette: 0.16,
         antialias: true
       }
     }
@@ -719,6 +719,21 @@ export function normalizePreset(raw, fallbackId = DEFAULT_PRESET_ID) {
   return merged;
 }
 
+const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+const SAFE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+function checkFiniteRange(errors, path, val, min, max) {
+  if (typeof val !== 'number' || !Number.isFinite(val) || val < min || val > max) {
+    errors.push(`Field "${path}" must be a finite number in [${min}, ${max}]`);
+  }
+}
+
+function checkHex(errors, path, val) {
+  if (typeof val !== 'string' || !HEX_COLOR_RE.test(val.trim())) {
+    errors.push(`Field "${path}" must be a #RGB or #RRGGBB hex color`);
+  }
+}
+
 export function validatePreset(raw) {
   const errors = [];
   let obj = raw;
@@ -735,11 +750,11 @@ export function validatePreset(raw) {
   if (obj.schema && obj.schema !== PAINTERLY_SCHEMA_VERSION) {
     errors.push(`Unsupported preset schema "${obj.schema}" (expected "${PAINTERLY_SCHEMA_VERSION}")`);
   }
-  if (!obj.id || typeof obj.id !== 'string') {
-    errors.push('Missing string field "id"');
+  if (!obj.id || typeof obj.id !== 'string' || !SAFE_ID_RE.test(obj.id.trim())) {
+    errors.push('Missing or invalid string field "id"');
   }
-  if (!obj.name || typeof obj.name !== 'string') {
-    errors.push('Missing string field "name"');
+  if (!obj.name || typeof obj.name !== 'string' || obj.name.trim().length > 80) {
+    errors.push('Missing or invalid string field "name"');
   }
   for (const section of ['material', 'shader', 'lighting', 'camera', 'environment', 'post']) {
     if (!obj[section] || typeof obj[section] !== 'object' || Array.isArray(obj[section])) {
@@ -752,10 +767,164 @@ export function validatePreset(raw) {
   if (obj.camera && !['perspective', 'orthographic'].includes(obj.camera.projection)) {
     errors.push(`Invalid camera.projection "${obj.camera.projection}"`);
   }
+  if (obj.material) {
+    const m = obj.material;
+    if (m.textureIntensity !== undefined) checkFiniteRange(errors, 'material.textureIntensity', m.textureIntensity, 0, 2);
+    if (m.roughness !== undefined) checkFiniteRange(errors, 'material.roughness', m.roughness, 0, 1);
+    if (m.metallic !== undefined) checkFiniteRange(errors, 'material.metallic', m.metallic, 0, 1);
+    if (m.specularIntensity !== undefined) checkFiniteRange(errors, 'material.specularIntensity', m.specularIntensity, 0, 2);
+    if (m.paintedAoIntensity !== undefined) checkFiniteRange(errors, 'material.paintedAoIntensity', m.paintedAoIntensity, 0, 1.5);
+    if (m.albedoLift !== undefined) checkFiniteRange(errors, 'material.albedoLift', m.albedoLift, -0.5, 1);
+    if (m.albedoWarmth !== undefined) checkFiniteRange(errors, 'material.albedoWarmth', m.albedoWarmth, -1, 1);
+    if (m.albedoDesat !== undefined) checkFiniteRange(errors, 'material.albedoDesat', m.albedoDesat, 0, 1);
+    if (m.surfaceSeparation !== undefined) checkFiniteRange(errors, 'material.surfaceSeparation', m.surfaceSeparation, 0, 1.5);
+    if (m.tint !== undefined) checkHex(errors, 'material.tint', m.tint);
+    if (m.filtering !== undefined && !['linear_mip', 'linear', 'nearest'].includes(m.filtering)) {
+      errors.push(`Invalid material.filtering "${m.filtering}"`);
+    }
+    if (m.overrides !== undefined && (typeof m.overrides !== 'object' || Array.isArray(m.overrides) || m.overrides === null)) {
+      errors.push('Field "material.overrides" must be a plain object');
+    }
+  }
+  if (obj.shader) {
+    const s = obj.shader;
+    if (s.softShading !== undefined) checkFiniteRange(errors, 'shader.softShading', s.softShading, 0, 1);
+    if (s.diffuseResponse !== undefined) checkFiniteRange(errors, 'shader.diffuseResponse', s.diffuseResponse, 0, 2);
+    if (s.shadowSoftness !== undefined) checkFiniteRange(errors, 'shader.shadowSoftness', s.shadowSoftness, 0, 1);
+    if (s.aoIntensity !== undefined) checkFiniteRange(errors, 'shader.aoIntensity', s.aoIntensity, 0, 1.5);
+    if (s.rimIntensity !== undefined) checkFiniteRange(errors, 'shader.rimIntensity', s.rimIntensity, 0, 2);
+    if (s.rimPower !== undefined) checkFiniteRange(errors, 'shader.rimPower', s.rimPower, 0.5, 10);
+    if (s.painterlyGrain !== undefined) checkFiniteRange(errors, 'shader.painterlyGrain', s.painterlyGrain, 0, 1.5);
+    if (s.colorVariation !== undefined) checkFiniteRange(errors, 'shader.colorVariation', s.colorVariation, 0, 1);
+    if (s.outlineWidth !== undefined) checkFiniteRange(errors, 'shader.outlineWidth', s.outlineWidth, 0, 5);
+    if (s.outlineOpacity !== undefined) checkFiniteRange(errors, 'shader.outlineOpacity', s.outlineOpacity, 0, 1);
+    if (s.rampSteps !== undefined) checkFiniteRange(errors, 'shader.rampSteps', s.rampSteps, 2, 12);
+    if (s.useRamp !== undefined && typeof s.useRamp !== 'boolean') errors.push('Field "shader.useRamp" must be boolean');
+    if (s.shadowTint !== undefined) checkHex(errors, 'shader.shadowTint', s.shadowTint);
+    if (s.highlightTint !== undefined) checkHex(errors, 'shader.highlightTint', s.highlightTint);
+    if (s.rimColor !== undefined) checkHex(errors, 'shader.rimColor', s.rimColor);
+    if (s.outlineColor !== undefined) checkHex(errors, 'shader.outlineColor', s.outlineColor);
+  }
+  if (obj.lighting) {
+    const l = obj.lighting;
+    if (l.sunAzimuth !== undefined) checkFiniteRange(errors, 'lighting.sunAzimuth', l.sunAzimuth, -360, 360);
+    if (l.sunElevation !== undefined) checkFiniteRange(errors, 'lighting.sunElevation', l.sunElevation, 0, 90);
+    if (l.sunIntensity !== undefined) checkFiniteRange(errors, 'lighting.sunIntensity', l.sunIntensity, 0, 5);
+    if (l.ambientIntensity !== undefined) checkFiniteRange(errors, 'lighting.ambientIntensity', l.ambientIntensity, 0, 3);
+    if (l.hemiIntensity !== undefined) checkFiniteRange(errors, 'lighting.hemiIntensity', l.hemiIntensity, 0, 3);
+    if (l.bounceIntensity !== undefined) checkFiniteRange(errors, 'lighting.bounceIntensity', l.bounceIntensity, 0, 3);
+    if (l.contactShadowStrength !== undefined) checkFiniteRange(errors, 'lighting.contactShadowStrength', l.contactShadowStrength, 0, 2);
+    if (l.contactShadowScale !== undefined) checkFiniteRange(errors, 'lighting.contactShadowScale', l.contactShadowScale, 0.2, 3);
+    if (l.shadowSoftness !== undefined) checkFiniteRange(errors, 'lighting.shadowSoftness', l.shadowSoftness, 0, 8);
+    if (l.envIntensity !== undefined) checkFiniteRange(errors, 'lighting.envIntensity', l.envIntensity, 0, 2);
+    for (const cKey of ['sunColor', 'ambientColor', 'hemiSkyColor', 'hemiGroundColor', 'bounceColor', 'contactShadowColor']) {
+      if (l[cKey] !== undefined) checkHex(errors, `lighting.${cKey}`, l[cKey]);
+    }
+  }
+  if (obj.camera) {
+    const c = obj.camera;
+    if (c.elevation !== undefined) checkFiniteRange(errors, 'camera.elevation', c.elevation, 5, 89);
+    if (c.azimuth !== undefined) checkFiniteRange(errors, 'camera.azimuth', c.azimuth, -360, 360);
+    if (c.distance !== undefined) checkFiniteRange(errors, 'camera.distance', c.distance, 3, 120);
+    if (c.orthoZoom !== undefined) checkFiniteRange(errors, 'camera.orthoZoom', c.orthoZoom, 0.2, 5);
+    if (c.fov !== undefined) checkFiniteRange(errors, 'camera.fov', c.fov, 10, 90);
+    if (c.targetOffsetY !== undefined) checkFiniteRange(errors, 'camera.targetOffsetY', c.targetOffsetY, -5, 10);
+    if (c.followSmoothing !== undefined) checkFiniteRange(errors, 'camera.followSmoothing', c.followSmoothing, 0.1, 30);
+  }
+  if (obj.environment) {
+    const e = obj.environment;
+    if (e.grassDensity !== undefined) checkFiniteRange(errors, 'environment.grassDensity', e.grassDensity, 0, 2);
+    if (e.fogDensity !== undefined) checkFiniteRange(errors, 'environment.fogDensity', e.fogDensity, 0, 2);
+    if (e.atmosphericDepth !== undefined) checkFiniteRange(errors, 'environment.atmosphericDepth', e.atmosphericDepth, 0, 2);
+    if (e.windIntensity !== undefined) checkFiniteRange(errors, 'environment.windIntensity', e.windIntensity, 0, 3);
+    if (e.ambientParticles !== undefined) checkFiniteRange(errors, 'environment.ambientParticles', e.ambientParticles, 0, 3);
+    if (e.propsVisible !== undefined && typeof e.propsVisible !== 'boolean') errors.push('Field "environment.propsVisible" must be boolean');
+    for (const cKey of ['groundTint', 'terrainColorA', 'terrainColorB', 'propTint', 'fogColor']) {
+      if (e[cKey] !== undefined) checkHex(errors, `environment.${cKey}`, e[cKey]);
+    }
+  }
+  if (obj.post) {
+    const p = obj.post;
+    if (p.enabled !== undefined && typeof p.enabled !== 'boolean') errors.push('Field "post.enabled" must be boolean');
+    if (p.antialias !== undefined && typeof p.antialias !== 'boolean') errors.push('Field "post.antialias" must be boolean');
+    if (p.exposure !== undefined) checkFiniteRange(errors, 'post.exposure', p.exposure, 0.2, 3);
+    if (p.contrast !== undefined) checkFiniteRange(errors, 'post.contrast', p.contrast, 0.5, 2);
+    if (p.saturation !== undefined) checkFiniteRange(errors, 'post.saturation', p.saturation, 0, 2);
+    if (p.temperature !== undefined) checkFiniteRange(errors, 'post.temperature', p.temperature, -1, 1);
+    if (p.tint !== undefined) checkFiniteRange(errors, 'post.tint', p.tint, -1, 1);
+    if (p.aoStrength !== undefined) checkFiniteRange(errors, 'post.aoStrength', p.aoStrength, 0, 1);
+    if (p.bloomStrength !== undefined) checkFiniteRange(errors, 'post.bloomStrength', p.bloomStrength, 0, 1.5);
+    if (p.bloomThreshold !== undefined) checkFiniteRange(errors, 'post.bloomThreshold', p.bloomThreshold, 0.1, 2);
+    if (p.bloomRadius !== undefined) checkFiniteRange(errors, 'post.bloomRadius', p.bloomRadius, 0, 2);
+    if (p.vignette !== undefined) checkFiniteRange(errors, 'post.vignette', p.vignette, 0, 1);
+    if (p.gradeLift !== undefined) checkHex(errors, 'post.gradeLift', p.gradeLift);
+    if (p.gradeGain !== undefined) checkHex(errors, 'post.gradeGain', p.gradeGain);
+  }
   if (errors.length > 0) {
     return { ok: false, errors, preset: null };
   }
   return { ok: true, errors: [], preset: normalizePreset(obj) };
+}
+
+export function validatePresetStorePayload(payload) {
+  const errors = [];
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { ok: false, builtInProtected: false, errors: ['Preset store payload must be an object'], store: null };
+  }
+  if (payload.schema !== PAINTERLY_SCHEMA_VERSION) {
+    errors.push(`Unsupported store schema "${payload.schema}" (expected "${PAINTERLY_SCHEMA_VERSION}")`);
+  }
+  if (typeof payload.activeId !== 'string' || !SAFE_ID_RE.test(payload.activeId.trim())) {
+    errors.push('Missing or invalid store activeId');
+  }
+  if (!payload.presets || typeof payload.presets !== 'object' || Array.isArray(payload.presets)) {
+    errors.push('Field "presets" must be a map object');
+  }
+  if (errors.length > 0) {
+    return { ok: false, builtInProtected: false, errors, store: null };
+  }
+
+  const entries = Object.entries(payload.presets);
+  if (entries.length > 64) {
+    return { ok: false, builtInProtected: false, errors: ['Too many custom presets (max 64)'], store: null };
+  }
+
+  const cleanPresets = {};
+  for (const [id, rawEntry] of entries) {
+    if (BUILTIN_PRESETS[id] || (rawEntry && BUILTIN_PRESETS[rawEntry.id])) {
+      return {
+        ok: false,
+        builtInProtected: true,
+        errors: [`Built-in production preset "${id}" is immutable and cannot be overwritten`],
+        store: null
+      };
+    }
+    const check = validatePreset({ ...rawEntry, id });
+    if (!check.ok) {
+      errors.push(`Preset "${id}": ${check.errors.join(', ')}`);
+      continue;
+    }
+    check.preset.builtIn = false;
+    cleanPresets[id] = check.preset;
+  }
+
+  const activeId = payload.activeId.trim();
+  if (!BUILTIN_PRESETS[activeId] && !cleanPresets[activeId]) {
+    errors.push(`activeId "${activeId}" does not match any built-in or submitted custom preset`);
+  }
+  if (errors.length > 0) {
+    return { ok: false, builtInProtected: false, errors, store: null };
+  }
+  return {
+    ok: true,
+    builtInProtected: false,
+    errors: [],
+    store: {
+      schema: PAINTERLY_SCHEMA_VERSION,
+      activeId,
+      presets: cleanPresets
+    }
+  };
 }
 
 export function exportPresetJson(preset) {
@@ -819,10 +988,11 @@ export function loadPresetStore() {
       const parsed = JSON.parse(rawMap);
       if (parsed && typeof parsed === 'object') {
         for (const [id, entry] of Object.entries(parsed)) {
+          if (BUILTIN_PRESETS[id]) continue;
           const check = validatePreset(entry);
           if (check.ok) {
             store.presets[id] = check.preset;
-            store.presets[id].builtIn = !!BUILTIN_PRESETS[id];
+            store.presets[id].builtIn = false;
           }
         }
       }
@@ -933,6 +1103,7 @@ export async function syncPresetsFromServer(store = null) {
     const data = await res.json();
     if (data?.presets && typeof data.presets === 'object') {
       for (const [id, entry] of Object.entries(data.presets)) {
+        if (BUILTIN_PRESETS[id]) continue;
         const check = validatePreset(entry);
         if (check.ok) st.presets[id] = check.preset;
       }
@@ -946,20 +1117,46 @@ export async function syncPresetsFromServer(store = null) {
 }
 
 export async function publishPresetToServer(preset, store = null) {
-  const { store: st, preset: saved } = savePresetToStore(preset, store, true);
-  if (typeof fetch !== 'function') return { ok: false, store: st, preset: saved };
+  let st = store || loadPresetStore();
+  let targetPreset = normalizePreset(preset);
+  if (BUILTIN_PRESETS[targetPreset.id]) {
+    const canon = JSON.stringify(BUILTIN_PRESETS[targetPreset.id]);
+    const current = JSON.stringify({ ...targetPreset, builtIn: true });
+    if (canon !== current) {
+      const cloned = createCustomPreset(`${targetPreset.name} Custom`, targetPreset, st);
+      st = cloned.store;
+      targetPreset = cloned.preset;
+    } else {
+      st.activeId = targetPreset.id;
+      savePresetStore(st);
+    }
+  } else {
+    const saved = savePresetToStore({ ...targetPreset, builtIn: false }, st, true);
+    st = saved.store;
+    targetPreset = saved.preset;
+  }
+
+  const customPresets = {};
+  for (const [id, entry] of Object.entries(st.presets || {})) {
+    if (!BUILTIN_PRESETS[id]) customPresets[id] = normalizePreset({ ...entry, builtIn: false });
+  }
+
+  if (typeof fetch !== 'function') return { ok: false, store: st, preset: targetPreset };
   try {
     const res = await fetch('/api/painterly-presets', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Painterly-Confirm': 'publish'
+      },
       body: JSON.stringify({
         schema: PAINTERLY_SCHEMA_VERSION,
         activeId: st.activeId,
-        presets: st.presets
+        presets: customPresets
       })
     });
-    return { ok: res.ok, store: st, preset: saved };
+    return { ok: res.ok, store: st, preset: targetPreset };
   } catch {
-    return { ok: false, store: st, preset: saved };
+    return { ok: false, store: st, preset: targetPreset };
   }
 }
